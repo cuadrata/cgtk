@@ -237,6 +237,64 @@ test_xdg (void)
   g_assert (dirs[0] && strcmp (dirs[0], "/etc/xdg") == 0 && dirs[1] == NULL);
 }
 
+static void
+test_dir (void)
+{
+  gchar *sub = g_build_filename (dir, "listed", NULL);
+  gchar *file;
+  GError *error = NULL;
+  const gchar *name;
+  GDir *d;
+  gint pass, seen;
+
+  g_assert (g_mkdir_with_parents (sub, 0700) == 0);
+  file = g_build_filename (sub, "one", NULL);
+  g_assert (g_file_set_contents (file, "1", 1, NULL));
+  g_free (file);
+  file = g_build_filename (sub, ".two", NULL);
+  g_assert (g_file_set_contents (file, "2", 1, NULL));
+  g_free (file);
+  file = g_build_filename (sub, "three", NULL);
+  g_assert (g_mkdir_with_parents (file, 0700) == 0);
+  g_free (file);
+
+  d = g_dir_open (sub, 0, &error);
+  g_assert (d && !error);
+  for (pass = 0; pass < 2; pass++)
+    {
+      seen = 0;
+      while ((name = g_dir_read_name (d)))
+        {
+          g_assert (strcmp (name, ".") != 0 && strcmp (name, "..") != 0);
+          if (strcmp (name, "one") == 0)
+            seen |= 1;
+          else if (strcmp (name, ".two") == 0)
+            seen |= 2;
+          else if (strcmp (name, "three") == 0)
+            seen |= 4;
+          else
+            g_assert_not_reached ();
+        }
+      g_assert (seen == 7);
+      g_assert (g_dir_read_name (d) == NULL);
+      g_dir_rewind (d);
+    }
+  g_dir_close (d);
+
+  file = g_build_filename (sub, "missing", NULL);
+  d = g_dir_open (file, 0, &error);
+  g_assert (!d && g_error_matches (error, G_FILE_ERROR, G_FILE_ERROR_NOENT));
+  g_clear_error (&error);
+  g_free (file);
+  file = g_build_filename (sub, "one", NULL);
+  d = g_dir_open (file, 0, &error);
+  g_assert (!d && g_error_matches (error, G_FILE_ERROR, G_FILE_ERROR_NOTDIR));
+  g_clear_error (&error);
+  g_assert (!g_dir_open (file, 0, NULL));
+  g_free (file);
+  g_free (sub);
+}
+
 int
 main (void)
 {
@@ -256,6 +314,7 @@ main (void)
   test_uri ();
   test_contents ();
   test_xdg ();
+  test_dir ();
 
   command = g_strdup_printf ("rm -rf '%s'", dir);
   if (system (command) != 0)

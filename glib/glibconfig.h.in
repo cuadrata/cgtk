@@ -26,6 +26,9 @@ extern "C" {
 #define G_MAXINT        INT_MAX
 #define G_MINLONG       LONG_MIN
 #define G_MAXLONG       LONG_MAX
+#define G_MAXUSHORT     USHRT_MAX
+#define G_MAXUINT       UINT_MAX
+#define G_MAXULONG      ULONG_MAX
 
 typedef signed char gint8;
 typedef unsigned char guint8;
@@ -41,6 +44,8 @@ typedef unsigned int guint32;
 typedef signed long gint64;
 typedef unsigned long guint64;
 #define G_GINT64_CONSTANT(val)  (val##L)
+#define G_GUINT64_CONSTANT(val) (val##UL)
+#define G_GINT64_MODIFIER       "l"
 #else
 #define GLIBCONFIG_LONG_BITS 32
 #if defined (__GNUC__) && (__GNUC__ > 2 || (__GNUC__ == 2 && __GNUC_MINOR__ >= 8))
@@ -51,7 +56,32 @@ typedef unsigned long guint64;
 G_GNUC_EXTENSION typedef signed long long gint64;
 G_GNUC_EXTENSION typedef unsigned long long guint64;
 #define G_GINT64_CONSTANT(val)  (G_GNUC_EXTENSION (val##LL))
+#define G_GUINT64_CONSTANT(val) (G_GNUC_EXTENSION (val##ULL))
+#define G_GINT64_MODIFIER       "ll"
 #endif
+
+/* The limits of the sized integers, and how printf() and scanf() are
+ * told of one: "%" G_GINT64_FORMAT. As in GLib 2.
+ */
+#define G_MININT8       ((gint8) -0x80)
+#define G_MAXINT8       ((gint8) 0x7f)
+#define G_MAXUINT8      ((guint8) 0xff)
+#define G_MININT16      ((gint16) -0x8000)
+#define G_MAXINT16      ((gint16) 0x7fff)
+#define G_MAXUINT16     ((guint16) 0xffff)
+#define G_MININT32      ((gint32) (-0x7fffffff - 1))
+#define G_MAXINT32      ((gint32) 0x7fffffff)
+#define G_MAXUINT32     ((guint32) 0xffffffffU)
+#define G_MAXINT64      G_GINT64_CONSTANT (0x7fffffffffffffff)
+#define G_MININT64      (-G_MAXINT64 - 1)
+#define G_MAXUINT64     G_GUINT64_CONSTANT (0xffffffffffffffff)
+
+#define G_GINT16_FORMAT         "hi"
+#define G_GUINT16_FORMAT        "hu"
+#define G_GINT32_FORMAT         "i"
+#define G_GUINT32_FORMAT        "u"
+#define G_GINT64_FORMAT         G_GINT64_MODIFIER "i"
+#define G_GUINT64_FORMAT        G_GINT64_MODIFIER "u"
 
 #define GPOINTER_TO_INT(p)      ((gint)  (glong) (p))
 #define GPOINTER_TO_UINT(p)     ((guint) (gulong) (p))

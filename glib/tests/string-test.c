@@ -111,6 +111,16 @@ main (int   argc,
                     string1->str,
                     10, 666, 15, 15, 666.666666666, 666.666666666);
 
+  /* GLib 2's names for the two above, and bytes appended by count */
+  g_string_printf (string2, "%d", 12);
+  g_string_append_printf (string2, "%s", "34");
+  g_assert (strcmp (string2->str, "1234") == 0);
+  g_string_append_len (string2, "56789", 2);
+  g_string_append_len (string2, "a\0b", 3);
+  g_string_append_len (string2, "end", -1);
+  g_string_append_len (string2, NULL, 0);
+  g_assert (string2->len == 12 && memcmp (string2->str, "123456a\0bend", 13) == 0);
+
   /* The text outlives the string where it was asked to: it is what
    * g_string_free() returns, and nothing is returned otherwise.
    */

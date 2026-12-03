@@ -153,6 +153,18 @@ g_list_free (GList *list)
 }
 
 void
+g_list_free_full (GList          *list,
+                  GDestroyNotify  free_func)
+{
+  GList *l;
+
+  if (free_func)
+    for (l = list; l; l = l->next)
+      (*free_func) (l->data);
+  g_list_free (list);
+}
+
+void
 g_list_free_1 (GList *list)
 {
   if (list)

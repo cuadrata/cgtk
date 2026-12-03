@@ -26,6 +26,7 @@
 #include <config.h>
 #endif
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -504,4 +505,62 @@ g_find_program_in_path (const gchar *program)
     }
 
   return NULL;
+}
+
+/* The names in a directory. */
+struct _GDir
+{
+  DIR *dirp;
+};
+
+GDir*
+g_dir_open (const gchar *path, guint flags, GError **error)
+{
+  GDir *dir;
+  DIR *dirp;
+
+  g_return_val_if_fail (path != NULL, NULL);
+
+  dirp = opendir (path);
+  if (!dirp)
+    {
+      set_file_error (error, path, "The directory '%s' could not be opened: %s");
+      return NULL;
+    }
+
+  dir = g_new (GDir, 1);
+  dir->dirp = dirp;
+
+  return dir;
+}
+
+const gchar*
+g_dir_read_name (GDir *dir)
+{
+  struct dirent *entry;
+
+  g_return_val_if_fail (dir != NULL, NULL);
+
+  while ((entry = readdir (dir->dirp)))
+    if (strcmp (entry->d_name, ".") != 0 && strcmp (entry->d_name, "..") != 0)
+      return entry->d_name;
+
+  return NULL;
+}
+
+void
+g_dir_rewind (GDir *dir)
+{
+  g_return_if_fail (dir != NULL);
+
+  rewinddir (dir->dirp);
+}
+
+void
+g_dir_close (GDir *dir)
+{
+  g_return_if_fail (dir != NULL);
+
+  closedir (dir->dirp);
+  g_free (dir);
 }

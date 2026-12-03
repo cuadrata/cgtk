@@ -292,6 +292,29 @@ g_string_truncate (GString* fstring,
 }
 
 GString*
+g_string_append_len (GString     *fstring,
+                     const gchar *val,
+                     gssize       len)
+{
+  GRealString *string = (GRealString*)fstring;
+
+  g_return_val_if_fail (string != NULL, NULL);
+  g_return_val_if_fail (val != NULL || len == 0, fstring);
+
+  if (len < 0)
+    len = strlen (val);
+  g_string_maybe_expand (string, len);
+
+  if (len)
+    memcpy (string->str + string->len, val, len);
+
+  string->len += len;
+  string->str[string->len] = 0;
+
+  return fstring;
+}
+
+GString*
 g_string_append (GString *fstring,
                  const gchar *val)
 {

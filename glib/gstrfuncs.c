@@ -741,3 +741,201 @@ g_ascii_dtostr (gchar *buffer, gint buf_len, gdouble d)
 
   return buffer;
 }
+
+gint
+g_strcmp0 (const gchar *str1,
+           const gchar *str2)
+{
+  if (!str1)
+    return -(str1 != str2);
+  if (!str2)
+    return 1;
+  return strcmp (str1, str2);
+}
+
+gboolean
+g_str_has_prefix (const gchar *str,
+                  const gchar *prefix)
+{
+  g_return_val_if_fail (str != NULL, FALSE);
+  g_return_val_if_fail (prefix != NULL, FALSE);
+
+  return strncmp (str, prefix, strlen (prefix)) == 0;
+}
+
+gboolean
+g_str_has_suffix (const gchar *str,
+                  const gchar *suffix)
+{
+  gsize str_len, suffix_len;
+
+  g_return_val_if_fail (str != NULL, FALSE);
+  g_return_val_if_fail (suffix != NULL, FALSE);
+
+  str_len = strlen (str);
+  suffix_len = strlen (suffix);
+
+  return str_len >= suffix_len &&
+    memcmp (str + str_len - suffix_len, suffix, suffix_len) == 0;
+}
+
+gsize
+g_strlcpy (gchar       *dest,
+           const gchar *src,
+           gsize        dest_size)
+{
+  gsize src_len;
+
+  g_return_val_if_fail (dest != NULL, 0);
+  g_return_val_if_fail (src != NULL, 0);
+
+  src_len = strlen (src);
+  if (dest_size)
+    {
+      gsize n = MIN (src_len, dest_size - 1);
+
+      memcpy (dest, src, n);
+      dest[n] = '\0';
+    }
+
+  return src_len;
+}
+
+gsize
+g_strlcat (gchar       *dest,
+           const gchar *src,
+           gsize        dest_size)
+{
+  gsize dest_len, src_len;
+
+  g_return_val_if_fail (dest != NULL, 0);
+  g_return_val_if_fail (src != NULL, 0);
+
+  /* What is in dest already, as far as dest_size lets it be looked for. */
+  for (dest_len = 0; dest_len < dest_size && dest[dest_len]; dest_len++)
+    ;
+  src_len = strlen (src);
+  if (dest_len < dest_size)
+    {
+      gsize n = MIN (src_len, dest_size - dest_len - 1);
+
+      memcpy (dest + dest_len, src, n);
+      dest[dest_len + n] = '\0';
+    }
+
+  return dest_len + src_len;
+}
+
+/* The number at nptr, in base, that is no greater than limit; *negative
+ * says whether a minus sign stood before it. The digits are ASCII's,
+ * whatever the locale: strtoull() may take more than those.
+ */
+static guint64
+g_parse_long_long (const gchar  *nptr,
+                   gchar       **endptr,
+                   guint         base,
+                   gboolean     *negative,
+                   gboolean     *overflow)
+{
+  const gchar *s = nptr, *digits;
+  guint64 value = 0, cutoff;
+  guint cutlim;
+
+  *negative = FALSE;
+  *overflow = FALSE;
+  if (base == 1 || base > 36)
+    {
+      errno = EINVAL;
+      if (endptr)
+        *endptr = (gchar *) nptr;
+      return 0;
+    }
+
+  while (*s == ' ' || (*s >= '\t' && *s <= '\r'))
+    s++;
+  if (*s == '-' || *s == '+')
+    *negative = *s++ == '-';
+  if ((base == 0 || base == 16) && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') &&
+      ((s[2] >= '0' && s[2] <= '9') || (s[2] >= 'a' && s[2] <= 'f') ||
+       (s[2] >= 'A' && s[2] <= 'F')))
+    {
+      s += 2;
+      base = 16;
+    }
+  else if (base == 0)
+    base = s[0] == '0' ? 8 : 10;
+
+  cutoff = G_MAXUINT64 / base;
+  cutlim = G_MAXUINT64 % base;
+  for (digits = s; ; s++)
+    {
+      guint digit;
+
+      if (*s >= '0' && *s <= '9')
+        digit = *s - '0';
+      else if (*s >= 'a' && *s <= 'z')
+        digit = *s - 'a' + 10;
+      else if (*s >= 'A' && *s <= 'Z')
+        digit = *s - 'A' + 10;
+      else
+        break;
+      if (digit >= base)
+        break;
+      if (value > cutoff || (value == cutoff && digit > cutlim))
+        *overflow = TRUE;
+      else
+        value = value * base + digit;
+    }
+
+  if (endptr)
+    *endptr = (gchar *) (s == digits ? nptr : s);
+  if (*overflow)
+    {
+      errno = ERANGE;
+      return G_MAXUINT64;
+    }
+
+  return value;
+}
+
+guint64
+g_ascii_strtoull (const gchar  *nptr,
+                  gchar       **endptr,
+                  guint         base)
+{
+  gboolean negative, overflow;
+  guint64 value;
+
+  g_return_val_if_fail (nptr != NULL, 0);
+
+  value = g_parse_long_long (nptr, endptr, base, &negative, &overflow);
+
+  /* As strtoull() has it: a minus sign negates, in unsigned arithmetic. */
+  return negative && !overflow ? -value : value;
+}
+
+gint64
+g_ascii_strtoll (const gchar  *nptr,
+                 gchar       **endptr,
+                 guint         base)
+{
+  gboolean negative, overflow;
+  guint64 value;
+
+  g_return_val_if_fail (nptr != NULL, 0);
+
+  value = g_parse_long_long (nptr, endptr, base, &negative, &overflow);
+
+  if (negative && value > (guint64) G_MAXINT64 + 1)
+    {
+      errno = ERANGE;
+      return G_MININT64;
+    }
+  if (!negative && value > (guint64) G_MAXINT64)
+    {
+      errno = ERANGE;
+      return G_MAXINT64;
+    }
+
+  return negative ? -(gint64) (value - 1) - 1 : (gint64) value;
+}

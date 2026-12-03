@@ -38,6 +38,11 @@ extern "C" {
 #define G_MODULE_IMPORT         extern
 #  define       G_MODULE_EXPORT
 
+/* What the name of a module's file ends in, without the dot: the
+ * one g_module_build_path() puts there.
+ */
+#define G_MODULE_SUFFIX         "so"
+
 typedef enum
 {
   G_MODULE_BIND_LAZY    = 1 << 0,

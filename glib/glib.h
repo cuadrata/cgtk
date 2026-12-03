@@ -3077,6 +3077,99 @@ gchar*    g_ascii_dtostr               (gchar          *buffer,
                                         gdouble         d);
 guint     g_strv_length                (gchar         **str_array);
 
+/* Small things that code written for GLib 2 takes for granted.
+ */
+
+/* What a header puts round its declarations for C++. */
+#ifdef __cplusplus
+#  define G_BEGIN_DECLS extern "C" {
+#  define G_END_DECLS   }
+#else
+#  define G_BEGIN_DECLS
+#  define G_END_DECLS
+#endif
+
+/* A test that nearly always goes one way, for the compiler to know. */
+#if defined (__GNUC__) && __GNUC__ >= 3
+#  define G_LIKELY(expr)   (__builtin_expect (!!(expr), 1))
+#  define G_UNLIKELY(expr) (__builtin_expect (!!(expr), 0))
+#else
+#  define G_LIKELY(expr)   (expr)
+#  define G_UNLIKELY(expr) (expr)
+#endif
+
+/* gsize and gssize: their limit, and for printf(). */
+#define G_MAXSIZE         ((gsize) -1)
+#define G_GSIZE_MODIFIER  "z"
+#define G_GSIZE_FORMAT    "zu"
+#define G_GSSIZE_FORMAT   "zi"
+
+/* An array of strings that ends in NULL. */
+typedef gchar **GStrv;
+
+/* strcmp() that takes NULL, which sorts before any string and equals
+ * itself; whether a string starts or ends with another.
+ */
+gint      g_strcmp0                    (const gchar    *str1,
+                                        const gchar    *str2);
+gboolean  g_str_has_prefix             (const gchar    *str,
+                                        const gchar    *prefix);
+gboolean  g_str_has_suffix             (const gchar    *str,
+                                        const gchar    *suffix);
+
+/* Copy and append into an array of dest_size bytes, never writing
+ * past it and always ending the text there, as strlcpy() and
+ * strlcat() of the BSDs do. Returned is the length the result would
+ * have had with room enough, so truncation is "returned >= dest_size".
+ */
+gsize     g_strlcpy                    (gchar          *dest,
+                                        const gchar    *src,
+                                        gsize           dest_size);
+gsize     g_strlcat                    (gchar          *dest,
+                                        const gchar    *src,
+                                        gsize           dest_size);
+
+/* strtoull() and strtoll() for 64 bits whatever a long is, reading
+ * ASCII digits only. Out of range gives the limit and sets errno to
+ * ERANGE; no digits gives 0 and leaves *endptr at nptr.
+ */
+guint64   g_ascii_strtoull             (const gchar    *nptr,
+                                        gchar         **endptr,
+                                        guint           base);
+gint64    g_ascii_strtoll              (const gchar    *nptr,
+                                        gchar         **endptr,
+                                        guint           base);
+
+/* Free a list and, with free_func, what each of its elements holds. */
+void      g_list_free_full             (GList          *list,
+                                        GDestroyNotify  free_func);
+void      g_slist_free_full            (GSList         *list,
+                                        GDestroyNotify  free_func);
+
+/* GString: len bytes appended, which may hold zero bytes, or all of
+ * val up to its end where len is negative; and GLib 2's names for
+ * g_string_sprintf() and g_string_sprintfa().
+ */
+GString*  g_string_append_len          (GString        *string,
+                                        const gchar    *val,
+                                        gssize          len);
+#define   g_string_printf               g_string_sprintf
+#define   g_string_append_printf        g_string_sprintfa
+
+/* The names in a directory, one at a time, in no order, without "."
+ * and "..". g_dir_open() gives NULL and an error of G_FILE_ERROR for
+ * a directory that cannot be read; flags is 0. A name is the GDir's
+ * and lasts until the next call.
+ */
+typedef struct _GDir GDir;
+
+GDir*        g_dir_open                (const gchar    *path,
+                                        guint           flags,
+                                        GError        **error);
+const gchar* g_dir_read_name           (GDir           *dir);
+void         g_dir_rewind              (GDir           *dir);
+void         g_dir_close               (GDir           *dir);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

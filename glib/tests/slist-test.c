@@ -70,6 +70,15 @@ my_list_compare_two (gconstpointer a, gconstpointer b)
   return two-one;
 }
 
+static gint freed;
+
+static void
+count_free (gpointer data)
+{
+  g_free (data);
+  freed++;
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -144,6 +153,20 @@ main (int   argc,
     }
 
   g_slist_free(slist);
+
+  /* freed with what its elements hold */
+  {
+    GSList *full = NULL;
+
+    freed = 0;
+    for (i = 0; i < 10; i++)
+      full = g_slist_prepend (full, g_strdup ("x"));
+    g_slist_free_full (full, count_free);
+    g_assert (freed == 10);
+    g_slist_free_full (NULL, count_free);
+    g_slist_free_full (g_slist_prepend (NULL, &freed), NULL);
+    g_assert (freed == 10);
+  }
 
   return 0;
 }
