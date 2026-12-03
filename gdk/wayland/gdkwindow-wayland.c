@@ -3002,6 +3002,22 @@ _gdk_wayland_window_get_root_origin (GdkWindow *window, gint *x, gint *y)
     }
 }
 
+/*
+ * The toplevel a window's root coordinates are reckoned from: its own,
+ * or, for a popup on the screen, the one its parents hang from.
+ */
+static GdkWindowPrivate *
+placed_from (GdkWindowPrivate *private)
+{
+  GdkWindowPrivate *top;
+
+  top = (GdkWindowPrivate *) gdk_window_get_toplevel ((GdkWindow *) private);
+  while (top && !top->destroyed && top->impl && top->impl->xdg_popup &&
+         top->impl->popup_parent)
+    top = (GdkWindowPrivate *) gdk_window_get_toplevel (top->impl->popup_parent);
+  return top;
+}
+
 GdkWindow *
 _gdk_wayland_window_get_pointer (GdkWindow *window, gint *x, gint *y,
                                  GdkModifierType *mask)
@@ -3045,13 +3061,18 @@ _gdk_wayland_window_get_pointer (GdkWindow *window, gint *x, gint *y,
             }
           else if (pw && !pw->destroyed && pw->impl &&
                    native != &gdk_root_parent &&
-                   gdk_window_get_toplevel ((GdkWindow *) pw) ==
-                   gdk_window_get_toplevel ((GdkWindow *) private))
+                   placed_from (pw) == placed_from (private))
             {
               /*
-               * The pointer is in another surface of the same toplevel
-               * -- a native window inside this one, or the one this is
-               * inside: where it is here follows from where the two are.
+               * The pointer is in another surface placed from the same
+               * toplevel -- a native window inside this one, the one
+               * this is inside, a popup of this one or the window this
+               * is a popup of: where it is here follows from where the
+               * two are. Without this a popup, asked where the pointer
+               * is while it is still over the window the popup came
+               * from, answered with where it last was in the popup, or
+               * (0, 0), and a GtkCombo's list took that for its first
+               * row.
                */
               gint rx, ry, wx, wy;
 
