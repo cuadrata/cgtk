@@ -2662,6 +2662,12 @@ correct_cache_insert (GtkText* text, gint nchars)
    * property. This indicates that they are meant to point to the
    * second half of a property we split in insert_text_property(), so
    * we fix them up that way.
+   *
+   * A mark in the point's own property is further into it by what
+   * was inserted only if that went into this property. Text with
+   * other attributes put in where two properties meet is a property
+   * of its own, or more of the one before, and the point is then at
+   * the start of this one, in which nothing has moved.
    */
   cache = text->current_line->next;
 
@@ -2677,7 +2683,8 @@ correct_cache_insert (GtkText* text, gint nchars)
         {
           if (start->property == text->point.property)
             {
-              start->offset += nchars;
+              if (text->point.offset > 0)
+                start->offset += nchars;
               start->index += nchars;
             }
           else if (start->property->next &&
@@ -2699,7 +2706,8 @@ correct_cache_insert (GtkText* text, gint nchars)
         {
           if (end->property == text->point.property)
             {
-              end->offset += nchars;
+              if (text->point.offset > 0)
+                end->offset += nchars;
               end->index += nchars;
             }
           else if (end->property->next &&
