@@ -994,25 +994,93 @@ gdk_input_window_get_pointer (GdkWindow *window, guint32 deviceid, gdouble *x, g
   if (ytilt) *ytilt = 0;
 }
 
+/* The backend of a name GDK_BACKEND may hold, if it was built. */
+static const GdkBackend *
+backend_named (const gchar *name, gsize length)
+{
+#ifdef GDK_WINDOWING_WAYLAND
+  if (length == 7 && strncmp (name, "wayland", 7) == 0)
+    return &_gdk_wayland_backend;
+#endif
+#ifdef GDK_WINDOWING_X11
+  if (length == 3 && strncmp (name, "x11", 3) == 0)
+    return &_gdk_x11_backend;
+#endif
+  return NULL;
+}
+
+/* Whether the environment names a display for the backend to open. */
+static gboolean
+backend_has_display (const GdkBackend *backend)
+{
+  const gchar *display = NULL;
+
+#ifdef GDK_WINDOWING_WAYLAND
+  if (backend == &_gdk_wayland_backend)
+    display = getenv ("WAYLAND_DISPLAY");
+#endif
+#ifdef GDK_WINDOWING_X11
+  if (backend == &_gdk_x11_backend)
+    display = getenv ("DISPLAY");
+#endif
+  return display && *display;
+}
+
 /*
- * Which backend: the one GDK_BACKEND names, if it is compiled in; else
- * Wayland when there is a Wayland display to talk to, else X11.
+ * Which backend. With nothing asked: Wayland when there is a Wayland
+ * display to talk to, else X11.
+ *
+ * GDK_BACKEND asks, as it does of GTK+ 3: one name, "wayland" or
+ * "x11", is the backend to use; several with commas between them are
+ * tried in that order, and the first one built that has a display
+ * named in the environment is used; "*" stands for the rule above.
+ * So "wayland,x11,*", which some desktops set for every program, is
+ * Wayland in a Wayland session and X11 in an X one. A name of a
+ * backend GDK was not built with is passed over; a list that holds
+ * none GDK was built with, and no "*", is warned of.
  */
 const GdkBackend *
 _gdk_backend_choose (void)
 {
   const gchar *want = getenv ("GDK_BACKEND");
 
-#ifdef GDK_WINDOWING_WAYLAND
-  if (want && strcmp (want, "wayland") == 0)
-    return &_gdk_wayland_backend;
-#endif
-#ifdef GDK_WINDOWING_X11
-  if (want && strcmp (want, "x11") == 0)
-    return &_gdk_x11_backend;
-#endif
-  if (want)
-    g_warning ("GDK_BACKEND=%s is not a backend GDK was built with", want);
+  if (want && *want)
+    {
+      const GdkBackend *backend, *first = NULL;
+      gboolean alone = strchr (want, ',') == NULL;
+      gboolean any = FALSE;
+      const gchar *p = want;
+
+      while (!any)
+        {
+          const gchar *comma = strchr (p, ',');
+          const gchar *stop = comma ? comma : p + strlen (p);
+
+          while (p < stop && *p == ' ')
+            p++;
+          while (stop > p && stop[-1] == ' ')
+            stop--;
+          if (stop - p == 1 && *p == '*')
+            any = TRUE;
+          else if ((backend = backend_named (p, stop - p)))
+            {
+              /* The one name asked for is used whatever the
+               * environment says; one of several if it has a display. */
+              if (alone || backend_has_display (backend))
+                return backend;
+              if (!first)
+                first = backend;
+            }
+          if (!comma)
+            break;
+          p = comma + 1;
+        }
+      /* None of them has a display: the first is the one to say so. */
+      if (!any && first)
+        return first;
+      if (!any)
+        g_warning ("GDK_BACKEND=%s names no backend GDK was built with", want);
+    }
 
 #ifdef GDK_WINDOWING_WAYLAND
   if (getenv ("WAYLAND_DISPLAY"))
