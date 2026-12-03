@@ -200,6 +200,8 @@ static gint gtk_clist_expose          (GtkWidget        *widget,
                                        GdkEventExpose   *event);
 static gint gtk_clist_key_press       (GtkWidget        *widget,
                                        GdkEventKey      *event);
+static gint gtk_clist_type_ahead      (GtkCList         *clist,
+                                       GdkEventKey      *event);
 static gint gtk_clist_button_press    (GtkWidget        *widget,
                                        GdkEventButton   *event);
 static gint gtk_clist_button_release  (GtkWidget        *widget,
@@ -4894,6 +4896,165 @@ gtk_clist_style_set (GtkWidget *widget,
     }
 }
 
+/* Type-ahead. Letters typed at a list take the focus row to the next
+ * row that starts with them, as every list of a desktop does; what a
+ * row "starts with" is the text of its first visible column that holds
+ * any. Keys typed within a second of each other, with the focus row
+ * not moved otherwise between them, make one word. One letter typed
+ * again and again steps through the rows that start with it. The focus
+ * row is moved as Control with Home or End moves it, so what that does
+ * to the selection is what the selection mode says, but that a list of
+ * GTK_SELECTION_SINGLE selects the row as well. A key that leads to no
+ * row is not taken, and goes on to the window's accelerators as before;
+ * nor is a key with a binding, which never comes here, so the space bar
+ * still selects.
+ */
+#define TYPE_AHEAD_TIME (1000)
+
+typedef struct
+{
+  guint32 time;
+  gint    row;
+  gint    length;
+  gchar   text[64];
+} GtkCListTypeAhead;
+
+static const gchar *
+type_ahead_text (GtkCList    *clist,
+                 GtkCListRow *row)
+{
+  gint i;
+
+  for (i = 0; i < clist->columns; i++)
+    {
+      if (!clist->column[i].visible)
+        continue;
+      if (row->cell[i].type == GTK_CELL_TEXT)
+        return GTK_CELL_TEXT (row->cell[i])->text;
+      if (row->cell[i].type == GTK_CELL_PIXTEXT)
+        return GTK_CELL_PIXTEXT (row->cell[i])->text;
+    }
+  return NULL;
+}
+
+/* Whether text starts with the word, which has been case-folded if
+ * it is UTF-8, letter case aside.
+ */
+static gboolean
+type_ahead_matches (const gchar *text,
+                    const gchar *word,
+                    gint         length,
+                    gboolean     folded)
+{
+  gboolean matches;
+  gchar *fold;
+
+  if (!text)
+    return FALSE;
+  if (!folded || !g_utf8_validate (text, -1, NULL))
+    return g_strncasecmp (text, word, length) == 0;
+
+  fold = g_utf8_casefold (text, -1);
+  matches = strncmp (fold, word, length) == 0;
+  g_free (fold);
+
+  return matches;
+}
+
+static gint
+gtk_clist_type_ahead (GtkCList    *clist,
+                      GdkEventKey *event)
+{
+  static const gchar *key = "gtk-clist-type-ahead";
+  GtkCListTypeAhead *ahead;
+  gboolean again, folded;
+  gchar *word;
+  GList *list;
+  gint length, start, row, i;
+
+  if (event->length <= 0 || !event->string ||
+      (guchar) event->string[0] < 0x20 || event->string[0] == 0x7f ||
+      (event->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_MOD4_MASK)) ||
+      clist->rows < 1)
+    return FALSE;
+  if (gdk_pointer_is_grabbed () && GTK_WIDGET_HAS_GRAB (clist))
+    return FALSE;
+
+  ahead = gtk_object_get_data (GTK_OBJECT (clist), key);
+  if (!ahead)
+    {
+      ahead = g_new0 (GtkCListTypeAhead, 1);
+      gtk_object_set_data_full (GTK_OBJECT (clist), key, ahead, g_free);
+    }
+  /* A word ends with a pause, or when the focus row has been moved
+   * by anything else. */
+  if (event->time - ahead->time > TYPE_AHEAD_TIME ||
+      clist->focus_row != ahead->row)
+    ahead->length = 0;
+
+  length = strlen (event->string);
+  if (ahead->length + length >= (gint) sizeof ahead->text)
+    return FALSE;
+
+  /* The same letter again: the next row that starts with it. */
+  again = ahead->length == length &&
+    memcmp (ahead->text, event->string, length) == 0;
+  if (!again)
+    {
+      memcpy (ahead->text + ahead->length, event->string, length);
+      length += ahead->length;
+    }
+  ahead->text[length] = 0;
+
+  folded = g_utf8_validate (ahead->text, -1, NULL);
+  word = folded ? g_utf8_casefold (ahead->text, -1) : g_strdup (ahead->text);
+
+  /* A new word, or the letter again, is looked for after the focus
+   * row; a word being added to, from it, where it may still be. */
+  start = clist->focus_row < 0 ? 0 : clist->focus_row;
+  if (again || ahead->length == 0)
+    start = (clist->focus_row + 1) % clist->rows;
+  list = g_list_nth (clist->row_list, start);
+  for (i = 0, row = -1; i < clist->rows && row < 0; i++)
+    {
+      if (!list)
+        list = clist->row_list;
+      if (type_ahead_matches (type_ahead_text (clist, GTK_CLIST_ROW (list)),
+                              word, strlen (word), folded))
+        row = (start + i) % clist->rows;
+      list = list->next;
+    }
+  g_free (word);
+
+  if (row < 0)
+    {
+      /* No such row: the word is as it was. */
+      ahead->text[ahead->length] = 0;
+      return FALSE;
+    }
+
+  ahead->length = length;
+  ahead->time = event->time;
+
+  /* scroll_vertical() makes the row from a fraction of the list, and
+   * rounds down. */
+  if (row != clist->focus_row)
+    gtk_signal_emit (GTK_OBJECT (clist), clist_signals[SCROLL_VERTICAL],
+                     GTK_SCROLL_JUMP,
+                     clist->rows > 1 ? MIN ((row + 0.5) / (clist->rows - 1), 1.0) : 0.0);
+
+  ahead->row = clist->focus_row;
+
+  /* Where one row at most is selected and the arrow keys leave that
+   * to the space bar, the row asked for by name is selected too. */
+  if (clist->selection_mode == GTK_SELECTION_SINGLE && clist->focus_row == row &&
+      (list = g_list_nth (clist->row_list, row)) &&
+      GTK_CLIST_ROW (list)->state != GTK_STATE_SELECTED)
+    gtk_clist_select_row (clist, row, -1);
+
+  return TRUE;
+}
+
 static gint
 gtk_clist_key_press (GtkWidget   *widget,
                      GdkEventKey *event)
@@ -4904,6 +5065,9 @@ gtk_clist_key_press (GtkWidget   *widget,
 
   if (GTK_WIDGET_CLASS (parent_class)->key_press_event &&
       GTK_WIDGET_CLASS (parent_class)->key_press_event (widget, event))
+    return TRUE;
+
+  if (gtk_clist_type_ahead (GTK_CLIST (widget), event))
     return TRUE;
 
   switch (event->keyval)
