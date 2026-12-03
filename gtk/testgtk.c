@@ -1710,6 +1710,16 @@ void create_labels (void)
       gtk_container_add (GTK_CONTAINER (frame), label);
       gtk_box_pack_start (GTK_BOX (vbox), frame, FALSE, FALSE, 0);
 
+      frame = gtk_frame_new ("Label wrapped at the width it is given");
+      label = gtk_label_new ("This is an example of a line-wrapped label that breaks its lines "\
+                             "at the width of the frame it is in, and not at a width of its own: "\
+                             "make the window wider or narrower and its lines follow.\n"\
+                             "It has paragraphs too.");
+      gtk_label_set_line_wrap (GTK_LABEL (label), TRUE);
+      gtk_label_set_wrap_allocated (GTK_LABEL (label), TRUE);
+      gtk_container_add (GTK_CONTAINER (frame), label);
+      gtk_box_pack_start (GTK_BOX (vbox), frame, FALSE, FALSE, 0);
+
       frame = gtk_frame_new ("Underlined label");
       label = gtk_label_new ("This label is underlined!\n"
                              /* six characters of two bytes each, in UTF-8 */

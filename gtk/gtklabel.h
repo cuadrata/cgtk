@@ -60,7 +60,15 @@ struct _GtkLabel
 
   guint   max_width : 16;
   guint   jtype : 2;
+  guint   wrap_allocated : 1;
   gboolean wrap;
+
+  /* For gtk_label_set_wrap_allocated(): the width the label was last
+   * given, where that is not the one it asked for, or 0; and the idle
+   * handler that asks for the height its lines then take.
+   */
+  gint    wrap_width;
+  guint   wrap_idle;
 };
 
 struct _GtkLabelClass
@@ -79,6 +87,17 @@ void       gtk_label_set_pattern   (GtkLabel          *label,
                                     const gchar       *pattern);
 void       gtk_label_set_line_wrap (GtkLabel          *label,
                                     gboolean           wrap);
+/* A wrapped label that is given no width with gtk_widget_set_usize()
+ * breaks its lines at a width of its own choosing, some 47 characters,
+ * wherever it is put: that is GTK+ 1.2's, and stays. With this set it
+ * breaks them at the width it is given by what it is in instead, a
+ * page wider than that or a pane narrower, and again whenever that
+ * changes; it still asks for the same least width, so that a window
+ * can be made narrower. Its height is known only once its width is,
+ * so a window may be laid out twice.
+ */
+void       gtk_label_set_wrap_allocated (GtkLabel     *label,
+                                         gboolean      wrap_allocated);
 void       gtk_label_get           (GtkLabel          *label,
                                     gchar            **str);
 

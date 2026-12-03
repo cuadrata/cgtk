@@ -26,6 +26,8 @@
 #include <math.h>
 #include <string.h>
 #include "gtklabel.h"
+#include "gtkmain.h"
+#include "gtkcontainer.h"
 #include "gdk/gdkkeysyms.h"
 #include "gdk/gdki18n.h"
 
@@ -34,7 +36,8 @@ enum {
   ARG_LABEL,
   ARG_PATTERN,
   ARG_JUSTIFY,
-  ARG_WRAP
+  ARG_WRAP,
+  ARG_WRAP_ALLOCATED
 };
 
 typedef struct _GtkLabelULine GtkLabelULine;
@@ -77,6 +80,8 @@ static void gtk_label_get_arg      (GtkObject      *object,
 static void gtk_label_finalize     (GtkObject      *object);
 static void gtk_label_size_request (GtkWidget      *widget,
                                     GtkRequisition *requisition);
+static void gtk_label_size_allocate (GtkWidget     *widget,
+                                     GtkAllocation *allocation);
 static void gtk_label_style_set    (GtkWidget      *widget,
                                     GtkStyle       *previous_style);
 static gint gtk_label_expose       (GtkWidget      *widget,
@@ -135,12 +140,14 @@ gtk_label_class_init (GtkLabelClass *class)
   gtk_object_add_arg_type ("GtkLabel::pattern", GTK_TYPE_STRING, GTK_ARG_READWRITE, ARG_PATTERN);
   gtk_object_add_arg_type ("GtkLabel::justify", GTK_TYPE_JUSTIFICATION, GTK_ARG_READWRITE, ARG_JUSTIFY);
   gtk_object_add_arg_type ("GtkLabel::wrap", GTK_TYPE_BOOL, GTK_ARG_READWRITE, ARG_WRAP);
+  gtk_object_add_arg_type ("GtkLabel::wrap_allocated", GTK_TYPE_BOOL, GTK_ARG_READWRITE, ARG_WRAP_ALLOCATED);
 
   object_class->set_arg = gtk_label_set_arg;
   object_class->get_arg = gtk_label_get_arg;
   object_class->finalize = gtk_label_finalize;
 
   widget_class->size_request = gtk_label_size_request;
+  widget_class->size_allocate = gtk_label_size_allocate;
   widget_class->style_set = gtk_label_style_set;
   widget_class->expose_event = gtk_label_expose;
 }
@@ -167,6 +174,9 @@ gtk_label_set_arg (GtkObject      *object,
       break;
     case ARG_WRAP:
       gtk_label_set_line_wrap (label, GTK_VALUE_BOOL (*arg));
+      break;
+    case ARG_WRAP_ALLOCATED:
+      gtk_label_set_wrap_allocated (label, GTK_VALUE_BOOL (*arg));
       break;
     default:
       break;
@@ -196,6 +206,9 @@ gtk_label_get_arg (GtkObject      *object,
     case ARG_WRAP:
       GTK_VALUE_BOOL (*arg) = label->wrap;
       break;
+    case ARG_WRAP_ALLOCATED:
+      GTK_VALUE_BOOL (*arg) = label->wrap_allocated;
+      break;
     default:
       arg->type = GTK_TYPE_INVALID;
       break;
@@ -216,6 +229,9 @@ gtk_label_init (GtkLabel *label)
   label->max_width = 0;
   label->jtype = GTK_JUSTIFY_CENTER;
   label->wrap = FALSE;
+  label->wrap_allocated = FALSE;
+  label->wrap_width = 0;
+  label->wrap_idle = 0;
 
   gtk_label_set_text (label, "");
 }
@@ -327,6 +343,23 @@ gtk_label_set_line_wrap (GtkLabel *label,
 }
 
 void
+gtk_label_set_wrap_allocated (GtkLabel *label,
+                              gboolean  wrap_allocated)
+{
+  g_return_if_fail (GTK_IS_LABEL (label));
+
+  wrap_allocated = wrap_allocated != FALSE;
+
+  if (label->wrap_allocated != (guint) wrap_allocated)
+    {
+      label->wrap_allocated = wrap_allocated;
+      label->wrap_width = 0;
+
+      gtk_widget_queue_resize (GTK_WIDGET (label));
+    }
+}
+
+void
 gtk_label_get (GtkLabel *label,
                gchar   **str)
 {
@@ -346,6 +379,9 @@ gtk_label_finalize (GtkObject *object)
   g_return_if_fail (GTK_IS_LABEL (object));
 
   label = GTK_LABEL (object);
+
+  if (label->wrap_idle)
+    gtk_idle_remove (label->wrap_idle);
 
   g_free (label->label);
   g_free (label->label_wc);
@@ -828,6 +864,25 @@ gtk_label_size_request (GtkWidget      *widget,
                                                        perfect_width,
                                                        label->max_width);
             }
+
+          if (label->wrap_allocated && label->wrap_width > 0)
+            {
+              /* That is the width asked for. The label has been given
+               * another, and its lines are broken to fit that one: it
+               * asks for the height they take, and still for the width
+               * above, so that a window can be made narrower again.
+               */
+              gint natural = label->max_width;
+              gint width = MAX (label->wrap_width - 2 * (gint) label->misc.xpad, 1);
+
+              if (label->jtype == GTK_JUSTIFY_FILL)
+                label->max_width = width;
+              else
+                label->max_width = gtk_label_pick_width (label, width, width);
+              gtk_label_finalize_lines_wrap (label, requisition, label->max_width);
+              requisition->width = natural + 2 * label->misc.xpad;
+              return;
+            }
         }
       gtk_label_finalize_lines_wrap (label, requisition, label->max_width);
     }
@@ -835,6 +890,78 @@ gtk_label_size_request (GtkWidget      *widget,
     {
       label->max_width = gtk_label_split_text (label);
       gtk_label_finalize_lines (label, requisition, label->max_width);
+    }
+}
+
+/* The height a wrapped label asks for changed when it was given its
+ * width. That was in the middle of laying the window out, from sizes
+ * asked for before: to ask again then is to be answered from the same
+ * sizes. So it is asked once the layout is done, and of the container
+ * that does the resizing, which lays out everything in it: only that
+ * gives back the height of lines no longer needed.
+ */
+static gint
+gtk_label_wrap_idle (gpointer data)
+{
+  GtkLabel *label = data;
+  GtkWidget *widget;
+
+  GDK_THREADS_ENTER ();
+
+  label->wrap_idle = 0;
+  if (!GTK_OBJECT_DESTROYED (label))
+    {
+      widget = GTK_WIDGET (label);
+      while (widget->parent && !GTK_IS_RESIZE_CONTAINER (widget))
+        widget = widget->parent;
+      gtk_widget_queue_resize (widget);
+    }
+
+  GDK_THREADS_LEAVE ();
+
+  return FALSE;
+}
+
+/* A wrapped label that asks for no width of its own breaks its lines
+ * for a width that suits most text, which is the width it asks for.
+ * With gtk_label_set_wrap_allocated(), given another, by a page wider
+ * than that or a pane narrower, it breaks them again to fit, and where
+ * that changes its height it asks for the new one. Its width is given
+ * without regard to its height, so the second answer is the last.
+ */
+static void
+gtk_label_size_allocate (GtkWidget     *widget,
+                         GtkAllocation *allocation)
+{
+  GtkLabel *label;
+  GtkWidgetAuxInfo *aux_info;
+  gint width, height;
+
+  g_return_if_fail (GTK_IS_LABEL (widget));
+  g_return_if_fail (allocation != NULL);
+
+  label = GTK_LABEL (widget);
+
+  GTK_WIDGET_CLASS (parent_class)->size_allocate (widget, allocation);
+
+  if (!label->wrap || !label->wrap_allocated)
+    return;
+
+  aux_info = gtk_object_get_data (GTK_OBJECT (widget), "gtk-aux-info");
+  if ((aux_info && aux_info->width > 0) ||
+      allocation->width == widget->requisition.width)
+    width = 0;
+  else
+    width = allocation->width;
+
+  if (width != label->wrap_width)
+    {
+      label->wrap_width = width;
+      height = widget->requisition.height;
+      gtk_widget_size_request (widget, NULL);
+      if (widget->requisition.height != height && !label->wrap_idle)
+        label->wrap_idle = gtk_idle_add_priority (GTK_PRIORITY_RESIZE,
+                                                  gtk_label_wrap_idle, label);
     }
 }
 

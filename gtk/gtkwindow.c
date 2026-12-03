@@ -931,6 +931,7 @@ gtk_window_show (GtkWidget *widget)
       GtkAllocation allocation = { 0, 0, 0, 0 };
       GdkGeometry new_geometry;
       guint width, height, new_flags;
+      guint again_width, again_height;
 
       /* determine default size to initially show the window with */
       gtk_widget_size_request (widget, NULL);
@@ -951,6 +952,28 @@ gtk_window_show (GtkWidget *widget)
       allocation.width  = width;
       allocation.height = height;
       gtk_widget_size_allocate (widget, &allocation);
+
+      /* A child may ask for another height once it knows its width,
+       * as a wrapped label does. The window is not on the screen yet,
+       * so it is sized for what is asked now; later it would only
+       * grow, and keep the height nothing needs.
+       */
+      gtk_widget_size_request (widget, NULL);
+      gtk_window_compute_default_size (window, &again_width, &again_height);
+      if (again_width != (guint) info->last.width ||
+          again_height != (guint) info->last.height)
+        {
+          info->last.width = again_width;
+          info->last.height = again_height;
+          gtk_window_compute_hints (window, &new_geometry, &new_flags);
+          gtk_window_constrain_size (window,
+                                     &new_geometry, new_flags,
+                                     again_width, again_height,
+                                     (gint *) &width, (gint *) &height);
+          allocation.width  = width;
+          allocation.height = height;
+          gtk_widget_size_allocate (widget, &allocation);
+        }
 
       if (GTK_WIDGET_REALIZED (widget))
         gdk_window_resize (widget->window, width, height);
