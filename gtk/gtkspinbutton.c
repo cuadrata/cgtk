@@ -58,6 +58,11 @@ enum {
   ARG_VALUE
 };
 
+enum {
+  VALUE_CHANGED,
+  LAST_SIGNAL
+};
+
 
 static void gtk_spin_button_class_init     (GtkSpinButtonClass *klass);
 static void gtk_spin_button_init           (GtkSpinButton      *spin_button);
@@ -115,6 +120,7 @@ static void gtk_spin_button_real_spin      (GtkSpinButton      *spin_button,
 
 
 static GtkEntryClass *parent_class = NULL;
+static guint spin_button_signals[LAST_SIGNAL] = { 0 };
 
 
 GtkType
@@ -191,6 +197,17 @@ gtk_spin_button_class_init (GtkSpinButtonClass *class)
                            GTK_ARG_READWRITE,
                            ARG_VALUE);
 
+
+  spin_button_signals[VALUE_CHANGED] =
+    gtk_signal_new ("value_changed",
+                    GTK_RUN_LAST,
+                    object_class->type,
+                    GTK_SIGNAL_OFFSET (GtkSpinButtonClass, value_changed),
+                    gtk_marshal_NONE__NONE,
+                    GTK_TYPE_NONE, 0);
+  gtk_object_class_add_signals (object_class, spin_button_signals, LAST_SIGNAL);
+
+  class->value_changed = NULL;
 
   object_class->set_arg = gtk_spin_button_set_arg;
   object_class->get_arg = gtk_spin_button_get_arg;
@@ -1423,6 +1440,20 @@ adjustment_changed_cb (GtkAdjustment *adjustment, gpointer data)
   gtk_spin_button_draw_arrow (spin_button, GTK_ARROW_DOWN);
 }
 
+/* The adjustment's value has changed: the entry shows it, and the
+ * widget says so itself.
+ */
+static void
+adjustment_value_changed_cb (GtkAdjustment *adjustment, gpointer data)
+{
+  GtkSpinButton *spin_button;
+
+  spin_button = GTK_SPIN_BUTTON (data);
+
+  gtk_spin_button_value_changed (adjustment, spin_button);
+  gtk_signal_emit (GTK_OBJECT (spin_button), spin_button_signals[VALUE_CHANGED]);
+}
+
 void
 gtk_spin_button_set_adjustment (GtkSpinButton *spin_button,
                                 GtkAdjustment *adjustment)
@@ -1444,7 +1475,7 @@ gtk_spin_button_set_adjustment (GtkSpinButton *spin_button,
           gtk_object_ref (GTK_OBJECT (adjustment));
           gtk_object_sink (GTK_OBJECT (adjustment));
           gtk_signal_connect (GTK_OBJECT (adjustment), "value_changed",
-                              (GtkSignalFunc) gtk_spin_button_value_changed,
+                              (GtkSignalFunc) adjustment_value_changed_cb,
                               (gpointer) spin_button);
           gtk_signal_connect (GTK_OBJECT (adjustment), "changed",
                               (GtkSignalFunc) adjustment_changed_cb,

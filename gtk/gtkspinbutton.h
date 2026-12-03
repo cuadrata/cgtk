@@ -100,6 +100,12 @@ struct _GtkSpinButton
 struct _GtkSpinButtonClass
 {
   GtkEntryClass parent_class;
+
+  /* The value has changed, by the arrows, the keys, what was typed
+   * or the program: the adjustment's "value_changed", from the
+   * widget, as in GTK+ 2.
+   */
+  void (* value_changed) (GtkSpinButton *spin_button);
 };
 
 
