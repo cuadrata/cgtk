@@ -59,6 +59,7 @@ static void         gtk_combo_get_pos            (GtkCombo         *combo,
                                                   gint             *height,
                                                   gint             *width);
 static void         gtk_combo_popup_list         (GtkCombo         *combo);
+static void         gtk_combo_show_selected      (GtkCombo         *combo);
 static void         gtk_combo_activate           (GtkWidget        *widget,
                                                   GtkCombo         *combo);
 static void         gtk_combo_popup_button_press (GtkWidget        *button,
@@ -79,6 +80,9 @@ static gint         gtk_combo_button_release     (GtkWidget        *widget,
                                                   GtkCombo         *combo);
 static gint         gtk_combo_list_enter         (GtkWidget        *widget,
                                                   GdkEventCrossing *event,
+                                                  GtkCombo         *combo);
+static gint         gtk_combo_list_motion        (GtkWidget        *widget,
+                                                  GdkEventMotion   *event,
                                                   GtkCombo         *combo);
 static gint         gtk_combo_list_key_press     (GtkWidget        *widget,
                                                   GdkEventKey      *event,
@@ -248,9 +252,7 @@ gtk_combo_find (GtkCombo * combo)
   while (clist && clist->data)
     {
       ltext = gtk_combo_func (GTK_LIST_ITEM (clist->data));
-      if (!ltext)
-        continue;
-      if (!(*string_compare) (ltext, text))
+      if (ltext && !(*string_compare) (ltext, text))
         return (GtkListItem *) clist->data;
       clist = clist->next;
     }
@@ -419,8 +421,37 @@ gtk_combo_popup_list (GtkCombo * combo)
   gtk_widget_realize (combo->popwin);
   gdk_window_resize (combo->popwin->window, width, height);
   gtk_widget_show (combo->popwin);
+  gtk_combo_show_selected (combo);
 
   gtk_widget_grab_focus (combo->popwin);
+}
+
+/* The list drops down showing the item the entry's text is: a long
+ * list is scrolled to it.
+ */
+static void
+gtk_combo_show_selected (GtkCombo * combo)
+{
+  GtkList *list = GTK_LIST (combo->list);
+  GtkAdjustment *adj;
+  GtkWidget *item;
+  gfloat value;
+
+  if (!list->selection)
+    return;
+
+  item = GTK_WIDGET (list->selection->data);
+  adj = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (combo->popup));
+
+  if (item->allocation.y < adj->value)
+    value = item->allocation.y;
+  else if (item->allocation.y + item->allocation.height > adj->value + adj->page_size)
+    value = item->allocation.y + item->allocation.height - adj->page_size;
+  else
+    return;
+
+  gtk_adjustment_set_value (adj, CLAMP (value, adj->lower,
+                                        MAX (adj->lower, adj->upper - adj->page_size)));
 }
 
 static void
@@ -451,6 +482,9 @@ gtk_combo_popup_button_press (GtkWidget        *button,
     gtk_combo_popup_list (combo);
 
   combo->current_button = event->button;
+  combo->list_drag = FALSE;
+  combo->press_x = event->x_root;
+  combo->press_y = event->y_root;
 
   GTK_LIST (combo->list)->drag_selection = TRUE;
   gdk_pointer_grab (combo->list->window, TRUE,
@@ -563,13 +597,16 @@ gtk_combo_button_release (GtkWidget * widget, GdkEvent * event, GtkCombo * combo
 
       gtk_widget_event (combo->button, (GdkEvent *)&tmp_event);
 
-      /* Check to see if we released inside the button */
+      /* Check to see if we released inside the button, or without
+       * having dragged into the list: a click, and the list stays
+       * for the next one.
+       */
       child = gtk_get_event_widget ((GdkEvent*) event);
 
       while (child && child != (combo->button))
         child = child->parent;
 
-      if (child == combo->button)
+      if (child == combo->button || !combo->list_drag)
         {
           gtk_grab_add (combo->popwin);
           gdk_pointer_grab (combo->popwin->window, TRUE,
@@ -638,6 +675,42 @@ gtk_combo_list_enter (GtkWidget        *widget,
   return FALSE;
 }
 
+/* The press that dropped the list down was on the arrow, and the list
+ * has the pointer from then on, so that a drag from the arrow into the
+ * list chooses an item on release. GtkList takes a motion above its
+ * first row for a drag to that row: the least movement of the pointer
+ * between the press and its release, still on the arrow, chose the
+ * first item and put its text in the entry. A motion chooses nothing
+ * until the pointer has come into the popup and is more than a slip
+ * of the hand from where it was pressed; the second because a long
+ * list near the foot of a Wayland screen is moved up by the compositor
+ * and comes up under the pointer.
+ */
+#define COMBO_DRAG_THRESHOLD    (3)
+
+static gint
+gtk_combo_list_motion (GtkWidget * widget, GdkEventMotion * event, GtkCombo * combo)
+{
+  gint x, y;
+
+  if (!combo->current_button || combo->list_drag)
+    return FALSE;
+
+  /* Asking where the pointer is also asks for the next motion hint. */
+  gdk_window_get_pointer (combo->popwin->window, &x, &y, NULL);
+  if (x >= 0 && x < combo->popwin->allocation.width &&
+      y >= 0 && y < combo->popwin->allocation.height &&
+      (ABS ((gint) event->x_root - combo->press_x) > COMBO_DRAG_THRESHOLD ||
+       ABS ((gint) event->y_root - combo->press_y) > COMBO_DRAG_THRESHOLD))
+    {
+      combo->list_drag = TRUE;
+      return FALSE;
+    }
+
+  gtk_signal_emit_stop_by_name (GTK_OBJECT (widget), "motion_notify_event");
+  return TRUE;
+}
+
 static int
 gtk_combo_list_key_press (GtkWidget * widget, GdkEventKey * event, GtkCombo * combo)
 {
@@ -679,6 +752,9 @@ gtk_combo_init (GtkCombo * combo)
   combo->entry = gtk_entry_new ();
   combo->button = gtk_button_new ();
   combo->current_button = 0;
+  combo->list_drag = 0;
+  combo->press_x = 0;
+  combo->press_y = 0;
   arrow = gtk_arrow_new (GTK_ARROW_DOWN, GTK_SHADOW_OUT);
   gtk_widget_show (arrow);
   gtk_container_add (GTK_CONTAINER (combo->button), arrow);
@@ -756,6 +832,8 @@ gtk_combo_init (GtkCombo * combo)
   gtk_signal_connect (GTK_OBJECT (combo->popwin), "button_press_event",
                       GTK_SIGNAL_FUNC (gtk_combo_button_press), combo);
 
+  gtk_signal_connect (GTK_OBJECT (combo->list), "motion_notify_event",
+                      GTK_SIGNAL_FUNC (gtk_combo_list_motion), combo);
   gtk_signal_connect_after (GTK_OBJECT (combo->list), "button_release_event",
                             GTK_SIGNAL_FUNC (gtk_combo_button_release), combo);
   /* We connect here on the button, because we'll have a grab on it
