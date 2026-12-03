@@ -111,5 +111,14 @@ main (int   argc,
                     string1->str,
                     10, 666, 15, 15, 666.666666666, 666.666666666);
 
+  /* The text outlives the string where it was asked to: it is what
+   * g_string_free() returns, and nothing is returned otherwise.
+   */
+  tmp_string = string1->str;
+  g_assert (g_string_free (string1, FALSE) == tmp_string);
+  g_assert (strncmp (tmp_string, "hi pete!", 8) == 0);
+  g_free (tmp_string);
+  g_assert (g_string_free (string2, TRUE) == NULL);
+
   return 0;
 }

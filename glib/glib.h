@@ -1513,7 +1513,11 @@ gchar*        g_string_chunk_insert_const  (GStringChunk *chunk,
  */
 GString* g_string_new       (const gchar *init);
 GString* g_string_sized_new (guint        dfl_size);
-void     g_string_free      (GString     *string,
+/* Frees the GString, and its text too unless free_segment is FALSE:
+ * then the text is returned, the caller's to g_free(). Otherwise NULL.
+ * (GLib 1.2 returned nothing; this is GLib 2's.)
+ */
+gchar*   g_string_free      (GString     *string,
                              gint         free_segment);
 GString* g_string_assign    (GString     *lval,
                              const gchar *rval);
