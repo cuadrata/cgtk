@@ -129,8 +129,14 @@ struct _GtkTextFont
 typedef enum {
   PROPERTY_FONT =       1 << 0,
   PROPERTY_FOREGROUND = 1 << 1,
-  PROPERTY_BACKGROUND = 1 << 2
+  PROPERTY_BACKGROUND = 1 << 2,
+  PROPERTY_UNDERLINE =     1 << 3,
+  PROPERTY_STRIKETHROUGH = 1 << 4
 } TextPropertyFlags;
+
+/* The lines drawn with a run: the flags that are neither a font nor
+ * a colour, and so have nothing to hold but themselves. */
+#define PROPERTY_LINES              (PROPERTY_UNDERLINE | PROPERTY_STRIKETHROUGH)
 
 struct _TextProperty
 {
@@ -258,9 +264,11 @@ static GtkTextFont* get_text_font (GdkFont* gfont);
 static void         text_font_unref (GtkTextFont *text_font);
 
 static void insert_text_property (GtkText* text, GdkFont* font,
-                                  GdkColor *fore, GdkColor* back, guint len);
+                                  GdkColor *fore, GdkColor *back,
+                                  guint lines, guint len);
 static TextProperty* new_text_property (GtkText *text, GdkFont* font,
-                                        GdkColor* fore, GdkColor* back, guint length);
+                                        GdkColor* fore, GdkColor* back,
+                                        guint lines, guint len);
 static void destroy_text_property (TextProperty *prop);
 static void init_properties      (GtkText *text);
 static void realize_property     (GtkText *text, TextProperty *prop);
@@ -902,8 +910,22 @@ gtk_text_insert (GtkText    *text,
                  const char *chars,
                  gint        nchars)
 {
+  gtk_text_insert_decorated (text, font, fore, back, 0, chars, nchars);
+}
+
+void
+gtk_text_insert_decorated (GtkText          *text,
+                           GdkFont          *font,
+                           GdkColor         *fore,
+                           GdkColor         *back,
+                           GtkTextDecoration decoration,
+                           const char       *chars,
+                           gint              nchars)
+{
   GtkEditable *editable = GTK_EDITABLE (text);
   gboolean frozen = FALSE;
+  guint lines = ((decoration & GTK_TEXT_UNDERLINE) ? PROPERTY_UNDERLINE : 0) |
+                ((decoration & GTK_TEXT_STRIKETHROUGH) ? PROPERTY_STRIKETHROUGH : 0);
 
   gint new_line_count = 1;
   guint old_height = 0;
@@ -968,7 +990,7 @@ gtk_text_insert (GtkText    *text,
 
   if (numwcs > 0)
     {
-      insert_text_property (text, font, fore, back, numwcs);
+      insert_text_property (text, font, fore, back, lines, numwcs);
 
       text->gap_size -= numwcs;
       text->gap_position += numwcs;
@@ -1824,6 +1846,7 @@ gtk_text_insert_text    (GtkEditable       *editable,
   GtkText *text = GTK_TEXT (editable);
   GdkFont *font;
   GdkColor *fore, *back;
+  guint decoration;
 
   TextProperty *property;
 
@@ -1833,8 +1856,11 @@ gtk_text_insert_text    (GtkEditable       *editable,
   font = property->flags & PROPERTY_FONT ? property->font->gdk_font : NULL;
   fore = property->flags & PROPERTY_FOREGROUND ? &property->fore_color : NULL;
   back = property->flags & PROPERTY_BACKGROUND ? &property->back_color : NULL;
+  decoration = ((property->flags & PROPERTY_UNDERLINE) ? GTK_TEXT_UNDERLINE : 0) |
+               ((property->flags & PROPERTY_STRIKETHROUGH) ? GTK_TEXT_STRIKETHROUGH : 0);
 
-  gtk_text_insert (text, font, fore, back, new_text, new_text_length);
+  gtk_text_insert_decorated (text, font, fore, back, decoration,
+                             new_text, new_text_length);
 
   *position = text->point.index;
 }
@@ -2866,8 +2892,12 @@ text_font_unref (GtkTextFont *text_font)
 }
 
 static gint
-text_properties_equal (TextProperty* prop, GdkFont* font, GdkColor *fore, GdkColor *back)
+text_properties_equal (TextProperty* prop, GdkFont* font, GdkColor *fore, GdkColor *back,
+                       guint lines)
 {
+  if ((prop->flags & PROPERTY_LINES) != lines)
+    return FALSE;
+
   if (prop->flags & PROPERTY_FONT)
     {
       gboolean retval;
@@ -2961,7 +2991,7 @@ unrealize_properties (GtkText *text)
 
 static TextProperty*
 new_text_property (GtkText *text, GdkFont *font, GdkColor* fore,
-                   GdkColor* back, guint length)
+                   GdkColor* back, guint lines, guint length)
 {
   TextProperty *prop;
 
@@ -2975,7 +3005,7 @@ new_text_property (GtkText *text, GdkFont *font, GdkColor* fore,
 
   prop = g_chunk_new(TextProperty, text_property_chunk);
 
-  prop->flags = 0;
+  prop->flags = lines;
   if (font)
     {
       prop->flags |= PROPERTY_FONT;
@@ -3076,7 +3106,8 @@ make_forward_space (GtkText* text, guint len)
  * point. */
 static void
 insert_text_property (GtkText* text, GdkFont* font,
-                      GdkColor *fore, GdkColor* back, guint len)
+                      GdkColor *fore, GdkColor* back,
+                      guint lines, guint len)
 {
   GtkPropertyMark *mark = &text->point;
   TextProperty* forward_prop = MARK_CURRENT_PROPERTY(mark);
@@ -3088,14 +3119,14 @@ insert_text_property (GtkText* text, GdkFont* font,
        * If it is the same as either, grow, else insert
        * a new one. */
 
-      if (text_properties_equal(forward_prop, font, fore, back))
+      if (text_properties_equal(forward_prop, font, fore, back, lines))
         {
           /* Grow the property in front of us. */
 
           MARK_PROPERTY_LENGTH(mark) += len;
         }
       else if (backward_prop &&
-               text_properties_equal(backward_prop, font, fore, back))
+               text_properties_equal(backward_prop, font, fore, back, lines))
         {
           /* Grow property behind us, point property and offset
            * change. */
@@ -3114,7 +3145,7 @@ insert_text_property (GtkText* text, GdkFont* font,
           if (GTK_WIDGET_REALIZED (text))
             unrealize_property (text, forward_prop);
 
-          forward_prop->flags = 0;
+          forward_prop->flags = lines;
           if (font)
             {
               forward_prop->flags |= PROPERTY_FONT;
@@ -3151,7 +3182,7 @@ insert_text_property (GtkText* text, GdkFont* font,
           if (new_prop->prev)
             new_prop->prev->next = new_prop;
 
-          new_prop->data = new_text_property (text, font, fore, back, len);
+          new_prop->data = new_text_property (text, font, fore, back, lines, len);
 
           SET_PROPERTY_MARK (mark, new_prop, 0);
         }
@@ -3165,7 +3196,7 @@ insert_text_property (GtkText* text, GdkFont* font,
       /* In the middle of forward_prop, if properties are equal,
        * just add to its length, else split it into two and splice
        * in a new one. */
-      if (text_properties_equal (forward_prop, font, fore, back))
+      if (text_properties_equal (forward_prop, font, fore, back, lines))
         {
           forward_prop->length += len;
         }
@@ -3178,7 +3209,7 @@ insert_text_property (GtkText* text, GdkFont* font,
           forward_prop->length -= 1;
 
           new_prop = g_list_alloc();
-          new_prop->data = new_text_property (text, font, fore, back, len+1);
+          new_prop->data = new_text_property (text, font, fore, back, lines, len+1);
           new_prop->prev = MARK_LIST_PTR(mark);
           new_prop->next = NULL;
           MARK_NEXT_LIST_PTR(mark) = new_prop;
@@ -3204,9 +3235,10 @@ insert_text_property (GtkText* text, GdkFont* font,
                                      &forward_prop->fore_color : NULL,
                               forward_prop->flags & PROPERTY_BACKGROUND ?
                                      &forward_prop->back_color : NULL,
+                              forward_prop->flags & PROPERTY_LINES,
                               old_length - forward_prop->length);
 
-          new_prop->data = new_text_property(text, font, fore, back, len);
+          new_prop->data = new_text_property(text, font, fore, back, lines, len);
 
           /* Now splice things in. */
           MARK_NEXT_LIST_PTR(mark) = new_prop;
@@ -3324,7 +3356,7 @@ init_properties (GtkText *text)
       text->text_properties = g_list_alloc();
       text->text_properties->next = NULL;
       text->text_properties->prev = NULL;
-      text->text_properties->data = new_text_property (text, NULL, NULL, NULL, 1);
+      text->text_properties->data = new_text_property (text, NULL, NULL, NULL, 0, 1);
       text->text_properties_end = text->text_properties;
 
       SET_PROPERTY_MARK (&text->point, text->text_properties, 0);
@@ -3743,6 +3775,55 @@ find_mouse_cursor (GtkText* text, gint x, gint y)
           return;
         }
     }
+}
+
+/* The character at a point of the text area, which is where an event
+ * at the widget is counted from, or -1: see gtktext.h.
+ */
+gint
+gtk_text_xy_to_index (GtkText *text,
+                      gint     x,
+                      gint     y)
+{
+  GList *cache;
+  gint pixel_height;
+
+  g_return_val_if_fail (text != NULL, -1);
+  g_return_val_if_fail (GTK_IS_TEXT (text), -1);
+
+  if (x < 0 || y < 0 || text->freeze_count)
+    return -1;
+
+  pixel_height = - (gint) text->first_cut_pixels;
+
+  for (cache = text->line_start_cache; cache; cache = cache->next)
+    {
+      LineParams *lp = &CACHE_DATA (cache);
+
+      pixel_height += LINE_HEIGHT (*lp);
+
+      if (y < pixel_height)
+        {
+          GtkPropertyMark mark = lp->start;
+          TabStopMark tab_mark = lp->tab_cont.tab_start;
+          gint left = (gint) LINE_START_PIXEL (*lp) - (gint) text->first_onscreen_hor_pixel;
+          guint n;
+
+          for (n = 0; n < lp->displayable_chars && x >= left; n++)
+            {
+              left += find_char_width (text, &mark, &tab_mark);
+              if (x < left)
+                return mark.index;
+
+              advance_tab_mark (text, &tab_mark, GTK_TEXT_INDEX (text, mark.index));
+              advance_mark (&mark);
+            }
+
+          return -1;
+        }
+    }
+
+  return -1;
 }
 
 /**********************************************************************/
@@ -4794,6 +4875,40 @@ draw_bg_rect (GtkText* text, GtkPropertyMark *mark,
     gdk_window_clear_area (text->text_area, x, y, width, height);
 }
 
+/* The lines of a run that is underlined or struck through, for so
+ * much of it as was just drawn from x on the baseline y. A tab has
+ * none: it is not text.
+ */
+static void
+draw_text_lines (GtkText         *text,
+                 GtkPropertyMark *mark,
+                 GdkGC           *gc,
+                 gint             x,
+                 gint             y,
+                 gint             width)
+{
+  TextProperty *prop = MARK_CURRENT_PROPERTY (mark);
+  GdkFont *font;
+  gint line_y;
+
+  if (!(prop->flags & PROPERTY_LINES) || width < 1)
+    return;
+
+  font = MARK_CURRENT_FONT (text, mark);
+  if (prop->flags & PROPERTY_UNDERLINE)
+    {
+      /* Clear of the letters' feet, and within the line's height. */
+      line_y = y + CLAMP (font->descent - 1, 1, 2);
+      gdk_draw_line (text->text_area, gc, x, line_y, x + width - 1, line_y);
+    }
+  if (prop->flags & PROPERTY_STRIKETHROUGH)
+    {
+      /* Through the middle of the small letters. */
+      line_y = y - MAX (font->ascent / 3, 1);
+      gdk_draw_line (text->text_area, gc, x, line_y, x + width - 1, line_y);
+    }
+}
+
 static void
 draw_line (GtkText* text,
            gint pixel_start_height,
@@ -4944,6 +5059,9 @@ draw_line (GtkText* text,
                             buffer,
                             len);
 
+          draw_text_lines (text, &mark, fg_gc, (gint) running_offset - hoff,
+                           pixel_height, pixel_width);
+
           running_offset += pixel_width;
 
           advance_tab_mark_n (text, &tab_mark, len);
@@ -5078,6 +5196,18 @@ undraw_cursor (GtkText* text, gint absolute)
                             text->cursor_pos_y - text->cursor_char_offset,
                             &text->cursor_char,
                             1);
+        }
+
+      /* And its lines, which a space has too. */
+      if (text->cursor_char ||
+          (!LAST_INDEX (text, text->cursor_mark) &&
+           GTK_TEXT_INDEX (text, text->cursor_mark.index) == ' '))
+        {
+          gdk_gc_set_foreground (text->gc, MARK_CURRENT_FORE (text, &text->cursor_mark));
+          draw_text_lines (text, &text->cursor_mark, text->gc,
+                           text->cursor_pos_x,
+                           text->cursor_pos_y - text->cursor_char_offset,
+                           width);
         }
     }
 }

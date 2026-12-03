@@ -5702,6 +5702,19 @@ create_text (void)
           gtk_text_insert (GTK_TEXT (text), NULL, NULL, NULL, "\n", -1);
         }
 
+      /* Lines with the text: under it, through it, both. */
+      gtk_text_insert_decorated (GTK_TEXT (text), font, NULL, NULL,
+                                 GTK_TEXT_UNDERLINE, "underlined", -1);
+      gtk_text_insert (GTK_TEXT (text), font, NULL, NULL, " ", -1);
+      gtk_text_insert_decorated (GTK_TEXT (text), font, NULL, NULL,
+                                 GTK_TEXT_STRIKETHROUGH, "struck through", -1);
+      gtk_text_insert (GTK_TEXT (text), font, NULL, NULL, " ", -1);
+      gtk_text_insert_decorated (GTK_TEXT (text), font,
+                                 &text_colors[2].color, NULL,
+                                 GTK_TEXT_UNDERLINE | GTK_TEXT_STRIKETHROUGH,
+                                 "and both, in a colour", -1);
+      gtk_text_insert (GTK_TEXT (text), NULL, NULL, NULL, "\n", -1);
+
       /* The Text widget will reference count the font, so we
        * unreference it here
        */

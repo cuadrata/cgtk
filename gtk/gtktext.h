@@ -42,6 +42,15 @@ extern "C" {
 #define GTK_IS_TEXT(obj)               (GTK_CHECK_TYPE ((obj), GTK_TYPE_TEXT))
 #define GTK_IS_TEXT_CLASS(klass)       (GTK_CHECK_CLASS_TYPE ((klass), GTK_TYPE_TEXT))
 
+/* Lines drawn with a run of text, in its colour: any of these, for
+ * gtk_text_insert_decorated().
+ */
+typedef enum
+{
+  GTK_TEXT_UNDERLINE     = 1 << 0,
+  GTK_TEXT_STRIKETHROUGH = 1 << 1
+} GtkTextDecoration;
+
 typedef struct _GtkTextFont       GtkTextFont;
 typedef struct _GtkPropertyMark   GtkPropertyMark;
 typedef struct _GtkText           GtkText;
@@ -201,6 +210,27 @@ void       gtk_text_insert          (GtkText       *text,
                                      GdkColor      *back,
                                      const char    *chars,
                                      gint           length);
+/* gtk_text_insert(), with the text underlined, struck through or
+ * both. The lines are the run's as its font and colours are: text
+ * typed into the run has them too.
+ */
+void       gtk_text_insert_decorated (GtkText          *text,
+                                      GdkFont          *font,
+                                      GdkColor         *fore,
+                                      GdkColor         *back,
+                                      GtkTextDecoration decoration,
+                                      const char       *chars,
+                                      gint              length);
+/* The index of the character at a point of the text, given as an
+ * event at the widget has it, or -1 where there is no character: past
+ * the end of a line, below the last line, or while the text is frozen.
+ * It is the character the point is on, where a click puts the cursor
+ * at the nearest gap between two. With it a program that keeps where
+ * its links are can tell which one the pointer is over.
+ */
+gint       gtk_text_xy_to_index     (GtkText       *text,
+                                     gint           x,
+                                     gint           y);
 gint       gtk_text_backward_delete (GtkText       *text,
                                      guint          nchars);
 gint       gtk_text_forward_delete  (GtkText       *text,
