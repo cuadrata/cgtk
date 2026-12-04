@@ -342,6 +342,79 @@ test_locale (void)
     }
 }
 
+/*
+ * Through a converter kept open. After a failure *bytes_read is where
+ * the text went wrong, as for g_convert(): HexChat goes on from there,
+ * a byte at a time, so a stale value ran it past the end of the line.
+ */
+static void
+test_convert_with_iconv (void)
+{
+  const gchar *line = "ok \xff then \xfe end";
+  GIConv cd = g_iconv_open ("UTF-8", "UTF-8");
+  GError *error = NULL;
+  GString *out = g_string_new (NULL);
+  gsize read, written, pos, len = strlen (line);
+  gint rounds = 0;
+  gchar *s, buf[8], *in, *outp;
+  gsize left, room;
+
+  g_assert (cd != (GIConv) -1);
+
+  s = g_convert_with_iconv ("caf\xc3\xa9", -1, cd, &read, &written, &error);
+  g_assert (s && !error && read == 5 && written == 5 && strcmp (s, "caf\xc3\xa9") == 0);
+  g_free (s);
+
+  read = 99;
+  s = g_convert_with_iconv ("ab\xff" "cd", -1, cd, &read, NULL, &error);
+  g_assert (!s && read == 2 && g_error_matches (error, G_CONVERT_ERROR, G_CONVERT_ERROR_ILLEGAL_SEQUENCE));
+  g_clear_error (&error);
+
+  /* HexChat's way of mending a line: what is good, a replacement for
+   * the byte that is not, and on from there. */
+  for (pos = 0; pos < len; rounds++)
+    {
+      g_assert (rounds < 10);
+      s = g_convert_with_iconv (line + pos, len - pos, cd, &read, NULL, &error);
+      g_assert (pos + read <= len);
+      if (s)
+        {
+          g_string_append (out, s);
+          g_free (s);
+          break;
+        }
+      g_assert (g_error_matches (error, G_CONVERT_ERROR, G_CONVERT_ERROR_ILLEGAL_SEQUENCE));
+      g_clear_error (&error);
+      g_string_append_len (out, line + pos, read);
+      g_string_append (out, "?");
+      pos += read + 1;
+    }
+  g_assert (strcmp (out->str, "ok ? then ? end") == 0);
+  g_string_free (out, TRUE);
+
+  /* Cut short, with bytes_read asked for: what came before. */
+  s = g_convert_with_iconv ("ab\xc3", -1, cd, &read, NULL, &error);
+  g_assert (s && !error && read == 2 && strcmp (s, "ab") == 0);
+  g_free (s);
+  g_assert (g_iconv_close (cd) == 0);
+
+  cd = g_iconv_open ("ISO-8859-1", "UTF-8");
+  g_assert (cd != (GIConv) -1);
+  s = g_convert_with_iconv ("5 \xe2\x82\xac", -1, cd, &read, NULL, &error);
+  g_assert (!s && read == 2 && g_error_matches (error, G_CONVERT_ERROR, G_CONVERT_ERROR_ILLEGAL_SEQUENCE));
+  g_clear_error (&error);
+
+  /* g_iconv() is iconv() */
+  in = "\xc3\xa9";
+  left = 2;
+  outp = buf;
+  room = sizeof buf;
+  g_assert (g_iconv (cd, &in, &left, &outp, &room) == 0 && left == 0 && outp - buf == 1 && buf[0] == '\xe9');
+  g_assert (g_iconv_close (cd) == 0);
+
+  g_assert (g_iconv_open ("UTF-8", "no-such-character-set") == (GIConv) -1);
+}
+
 int
 main (void)
 {
@@ -351,6 +424,7 @@ main (void)
   test_ucs4 ();
   test_case ();
   test_convert ();
+  test_convert_with_iconv ();
   test_locale ();
 
   return 0;

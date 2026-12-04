@@ -175,36 +175,21 @@ convert_end (iconv_t cd, gchar **dest, gsize *used)
 }
 
 /*
- * len bytes of str (all to its nul, if len is negative) from one
- * character set to another, in memory to be freed with g_free().
- * The result ends in a nul, wide enough for any character set.
- *
- * NULL and an error where str has something that is not text in
- * from_codeset, or that to_codeset cannot write. *bytes_read is how
- * much of str was good. A character cut short at the end is an error
- * too, unless bytes_read is asked for: then what came before it is
- * returned, as there may be more to follow.
+ * len bytes of str through cd, which converts from from_codeset to
+ * to_codeset: see g_convert(). cd is left open.
  */
-gchar*
-g_convert (const gchar *str, gssize len, const gchar *to_codeset, const gchar *from_codeset,
-           gsize *bytes_read, gsize *bytes_written, GError **error)
+static gchar *
+convert_with (iconv_t cd, gboolean strict_, const gchar *from_codeset, const gchar *to_codeset,
+              const gchar *str, gssize len, gsize *bytes_read, gsize *bytes_written, GError **error)
 {
-  iconv_t cd;
   gchar *dest;
   gsize in_len, size, used, done, inexact;
   gboolean failed = FALSE;
-
-  g_return_val_if_fail (str != NULL, NULL);
-  g_return_val_if_fail (to_codeset != NULL && from_codeset != NULL, NULL);
 
   if (bytes_read)
     *bytes_read = 0;
   if (bytes_written)
     *bytes_written = 0;
-
-  cd = open_converter (to_codeset, from_codeset, error);
-  if (cd == (iconv_t) -1)
-    return NULL;
 
   in_len = len < 0 ? strlen (str) : (gsize) len;
   size = in_len + 128;
@@ -233,7 +218,7 @@ g_convert (const gchar *str, gssize len, const gchar *to_codeset, const gchar *f
           failed = TRUE;
         }
     }
-  if (!failed && inexact > 0 && strict (to_codeset))
+  if (!failed && inexact > 0 && strict_)
     {
       done = first_inexact (cd, str, done);
       g_set_error (error, G_CONVERT_ERROR, G_CONVERT_ERROR_ILLEGAL_SEQUENCE,
@@ -242,22 +227,127 @@ g_convert (const gchar *str, gssize len, const gchar *to_codeset, const gchar *f
       failed = TRUE;
     }
 
+  /* where the text went wrong, when it did: where to go on from */
   if (bytes_read)
     *bytes_read = done;
 
   if (failed)
     {
-      iconv_close (cd);
       g_free (dest);
       return NULL;
     }
 
   convert_end (cd, &dest, &used);
-  iconv_close (cd);
   if (bytes_written)
     *bytes_written = used;
 
   return dest;
+}
+
+/*
+ * len bytes of str (all to its nul, if len is negative) from one
+ * character set to another, in memory to be freed with g_free().
+ * The result ends in a nul, wide enough for any character set.
+ *
+ * NULL and an error where str has something that is not text in
+ * from_codeset, or that to_codeset cannot write. *bytes_read is how
+ * much of str was good. A character cut short at the end is an error
+ * too, unless bytes_read is asked for: then what came before it is
+ * returned, as there may be more to follow.
+ */
+gchar*
+g_convert (const gchar *str, gssize len, const gchar *to_codeset, const gchar *from_codeset,
+           gsize *bytes_read, gsize *bytes_written, GError **error)
+{
+  iconv_t cd;
+  gchar *dest;
+
+  g_return_val_if_fail (str != NULL, NULL);
+  g_return_val_if_fail (to_codeset != NULL && from_codeset != NULL, NULL);
+
+  if (bytes_read)
+    *bytes_read = 0;
+  if (bytes_written)
+    *bytes_written = 0;
+
+  cd = open_converter (to_codeset, from_codeset, error);
+  if (cd == (iconv_t) -1)
+    return NULL;
+  dest = convert_with (cd, strict (to_codeset), from_codeset, to_codeset,
+                       str, len, bytes_read, bytes_written, error);
+  iconv_close (cd);
+
+  return dest;
+}
+
+/*
+ * A converter kept open, as GLib 2's: for a program that converts
+ * many pieces of text between the same two character sets. What it
+ * converts and what it says of it are as g_convert()'s.
+ */
+struct _GIConv
+{
+  iconv_t cd;
+  gboolean strict;
+  gchar *from_codeset, *to_codeset;
+};
+
+/* (GIConv) -1, with errno set, if there is no such converter. */
+GIConv
+g_iconv_open (const gchar *to_codeset, const gchar *from_codeset)
+{
+  GIConv converter;
+  iconv_t cd;
+
+  g_return_val_if_fail (to_codeset != NULL && from_codeset != NULL, (GIConv) -1);
+
+  cd = iconv_open (to_codeset, from_codeset);
+  if (cd == (iconv_t) -1)
+    return (GIConv) -1;
+  converter = g_new (struct _GIConv, 1);
+  converter->cd = cd;
+  converter->strict = strict (to_codeset);
+  converter->from_codeset = g_strdup (from_codeset);
+  converter->to_codeset = g_strdup (to_codeset);
+
+  return converter;
+}
+
+/* iconv() itself, through the converter. */
+gsize
+g_iconv (GIConv converter, gchar **inbuf, gsize *inbytes_left, gchar **outbuf, gsize *outbytes_left)
+{
+  g_return_val_if_fail (converter != NULL && converter != (GIConv) -1, (gsize) -1);
+
+  return ICONV (converter->cd, inbuf, inbytes_left, outbuf, outbytes_left);
+}
+
+gint
+g_iconv_close (GIConv converter)
+{
+  gint r;
+
+  g_return_val_if_fail (converter != NULL && converter != (GIConv) -1, -1);
+
+  r = iconv_close (converter->cd);
+  g_free (converter->from_codeset);
+  g_free (converter->to_codeset);
+  g_free (converter);
+
+  return r;
+}
+
+/* g_convert() through a converter g_iconv_open() made: *bytes_read
+ * is where the text went wrong when it did, as there. */
+gchar*
+g_convert_with_iconv (const gchar *str, gssize len, GIConv converter,
+                      gsize *bytes_read, gsize *bytes_written, GError **error)
+{
+  g_return_val_if_fail (str != NULL, NULL);
+  g_return_val_if_fail (converter != NULL && converter != (GIConv) -1, NULL);
+
+  return convert_with (converter->cd, converter->strict, converter->from_codeset,
+                       converter->to_codeset, str, len, bytes_read, bytes_written, error);
 }
 
 /*
