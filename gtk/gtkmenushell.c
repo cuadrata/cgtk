@@ -251,6 +251,10 @@ gtk_menu_shell_class_init (GtkMenuShellClass *klass)
   gtk_binding_entry_add_signal (binding_set,
                                 GDK_Escape, 0,
                                 "cancel", 0);
+  /* F10 opens a window's menu bar, and closes it again. */
+  gtk_binding_entry_add_signal (binding_set,
+                                GDK_F10, 0,
+                                "cancel", 0);
   gtk_binding_entry_add_signal (binding_set,
                                 GDK_Return, 0,
                                 "activate_current", 1,

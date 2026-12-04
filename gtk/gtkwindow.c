@@ -1425,6 +1425,52 @@ _gtk_window_menu_bar_item_for_key (GtkWindow *window,
   return find.item;
 }
 
+/* F10: the first menu of the first menu bar in a window is opened,
+ * as Alt and its underlined letter would open it, and the arrows go
+ * on from there. The bar is looked for as above.
+ */
+static void
+gtk_window_find_menu_bar (GtkWidget *widget,
+                          gpointer   data)
+{
+  GtkWidget **bar = data;
+
+  if (*bar || !GTK_WIDGET_MAPPED (widget) || !GTK_WIDGET_IS_SENSITIVE (widget))
+    return;
+
+  if (GTK_IS_MENU_BAR (widget))
+    *bar = widget;
+  else if (GTK_IS_CONTAINER (widget))
+    gtk_container_foreach (GTK_CONTAINER (widget), gtk_window_find_menu_bar, bar);
+}
+
+static gboolean
+gtk_window_open_menu_bar (GtkWidget *window)
+{
+  GtkWidget *bar = NULL;
+  GList *list;
+
+  gtk_container_foreach (GTK_CONTAINER (window), gtk_window_find_menu_bar, &bar);
+  if (!bar)
+    return FALSE;
+
+  for (list = GTK_MENU_SHELL (bar)->children; list; list = list->next)
+    {
+      GtkWidget *item = list->data;
+
+      /* one with a menu to open: an item that does something at once
+       * is not to be set off by this */
+      if (GTK_IS_MENU_ITEM (item) && GTK_MENU_ITEM (item)->submenu &&
+          GTK_WIDGET_VISIBLE (item) && GTK_WIDGET_IS_SENSITIVE (item))
+        {
+          gtk_signal_emit_by_name (GTK_OBJECT (item), "activate_item");
+          return TRUE;
+        }
+    }
+
+  return FALSE;
+}
+
 static gint
 gtk_window_key_press_event (GtkWidget   *widget,
                             GdkEventKey *event)
@@ -1475,6 +1521,13 @@ gtk_window_key_press_event (GtkWidget   *widget,
                 gtk_widget_activate (window->focus_widget);
               handled = TRUE;
             }
+          break;
+        case GDK_F10:
+          /* The menu bar from the keyboard, if nothing else has taken
+           * the key: the focus widget and the accelerators come
+           * first, so a terminal or a program's own F10 keep it. */
+          if (!(event->state & gtk_accelerator_get_default_mod_mask ()))
+            handled = gtk_window_open_menu_bar (GTK_WIDGET (window));
           break;
         case GDK_Return:
         case GDK_KP_Enter:
