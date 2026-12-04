@@ -44,6 +44,7 @@
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #ifdef HAVE_XDG_TOPLEVEL_ICON
 #include "xdg-toplevel-icon-v1-client-protocol.h"
 #endif
@@ -97,6 +98,7 @@ struct _GdkWindowImpl
   struct xdg_positioner *positioner;
   struct zxdg_toplevel_decoration_v1 *decoration;
   struct wl_subsurface *subsurface;
+  struct zwlr_layer_surface_v1 *layer_surface;  /* for a panel */
   struct wl_callback *frame;      /* the frame callback awaited, if any */
   gint64 frame_asked;            /* when it was asked for, in ms on a clock not set */
   struct wl_region *shape;        /* the input region, from a shape mask */
@@ -115,6 +117,7 @@ struct _GdkWindowImpl
   guint drag_icon : 1;            /* a temporary window that is a drag's icon */
   gint drag_dx, drag_dy;          /* and where it was shown, from the pointer */
   guint decorated : 1;
+  guint panel : 3;                /* a GdkPanelEdge: a toplevel shown as a panel */
   guint title_colors_set : 1;     /* title_colors are the program's */
 
   guint32 title_colors[GDK_TITLE_N_COLORS];  /* as 0xrrggbb */
@@ -209,6 +212,7 @@ gint _gdk_wayland_output_cursor_scale (void);
 void _gdk_wayland_outputs_changed (void);
 extern struct xdg_wm_base *_gdk_xdg_wm_base;
 extern struct zxdg_decoration_manager_v1 *_gdk_xdg_decoration_manager;
+extern struct zwlr_layer_shell_v1 *_gdk_wlr_layer_shell;
 #ifdef HAVE_XDG_TOPLEVEL_ICON
 extern struct xdg_toplevel_icon_manager_v1 *_gdk_xdg_toplevel_icon_manager;
 #endif

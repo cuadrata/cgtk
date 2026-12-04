@@ -169,6 +169,7 @@ struct _GdkBackend
   void (*window_set_sticky) (GdkWindow *window, gboolean sticky);
   void (*window_set_keep_above) (GdkWindow *window, gboolean setting);
   void (*window_set_skip_taskbar_hint) (GdkWindow *window, gboolean setting);
+  gboolean (*window_set_panel) (GdkWindow *window, GdkPanelEdge edge);
   void (*window_register_dnd) (GdkWindow *window);
 
   /* pointer and keyboard */

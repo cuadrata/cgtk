@@ -104,6 +104,7 @@ const GdkBackend _gdk_wayland_backend = {
   _gdk_wayland_window_set_sticky,
   _gdk_wayland_window_set_keep_above,
   _gdk_wayland_window_set_skip_taskbar_hint,
+  _gdk_wayland_window_set_panel,
   _gdk_wayland_window_register_dnd,
 
   /* pointer and keyboard */

@@ -107,6 +107,7 @@ void _gdk_x11_window_iconify (GdkWindow *window);
 void _gdk_x11_window_set_sticky (GdkWindow *window, gboolean sticky);
 void _gdk_x11_window_set_keep_above (GdkWindow *window, gboolean setting);
 void _gdk_x11_window_set_skip_taskbar_hint (GdkWindow *window, gboolean setting);
+gboolean _gdk_x11_window_set_panel (GdkWindow *window, GdkPanelEdge edge);
 void _gdk_x11_window_register_dnd (GdkWindow *window);
 
 /* pointer and keyboard */

@@ -944,7 +944,8 @@ popup_parent (void)
       GdkWindowPrivate *w = l->data;
 
       /* A popup shown alone is hung from once it is on the screen. */
-      if (w->mapped && !w->destroyed && w->impl->xdg_toplevel &&
+      if (w->mapped && !w->destroyed &&
+          (w->impl->xdg_toplevel || w->impl->layer_surface) &&
           (w->window_type != GDK_WINDOW_TEMP || w->impl->committed))
         return w;
     }
@@ -986,6 +987,12 @@ popup_parent_geometry (GdkWindowPrivate *parent, struct xdg_surface **xdg,
       *y = impl->group->y;
       *width = impl->group->width;
       *height = impl->group->height;
+    }
+  else if (impl->layer_surface)
+    {
+      /* A panel: no xdg_surface, its geometry all of it. */
+      *width = parent->width;
+      *height = parent->height;
     }
   else if (impl->xdg_surface)
     {
@@ -1110,6 +1117,91 @@ popup_map_alone (GdkWindowPrivate *private)
 }
 
 /*
+ * A panel is a layer surface along one edge of the output, on the top
+ * layer, as long as that edge: its thickness is the window's own, and
+ * the compositor keeps other windows out of it.
+ */
+static void
+layer_surface_configure (void *data, struct zwlr_layer_surface_v1 *layer,
+                         uint32_t serial, uint32_t width, uint32_t height)
+{
+  GdkWindowPrivate *private = data;
+  gboolean first = !private->impl->configured;
+
+  zwlr_layer_surface_v1_ack_configure (layer, serial);
+  _gdk_wayland_window_configured (private, GDK_WL_FROM (width), GDK_WL_FROM (height));
+  private->impl->configured = TRUE;
+  if (first)
+    expose_all (private);
+}
+
+static void
+layer_surface_closed (void *data, struct zwlr_layer_surface_v1 *layer)
+{
+  GdkWindowPrivate *private = data;
+  GdkEvent event;
+
+  /* Its output went away, or the compositor wants it gone. */
+  event.any.type = GDK_DELETE;
+  event.any.window = (GdkWindow *) private;
+  event.any.send_event = FALSE;
+  _gdk_wayland_put_event (&event);
+}
+
+static const struct zwlr_layer_surface_v1_listener layer_surface_listener = {
+  layer_surface_configure,
+  layer_surface_closed
+};
+
+static gboolean
+panel_across (GdkWindowPrivate *private)
+{
+  return private->impl->panel == GDK_PANEL_TOP || private->impl->panel == GDK_PANEL_BOTTOM;
+}
+
+/* The size asked for: 0 along the edge, for all of it. */
+static void
+panel_send_size (GdkWindowPrivate *private)
+{
+  GdkWindowImpl *impl = private->impl;
+  gint thickness = GDK_WL_TO (panel_across (private) ? private->height : private->width);
+
+  if (panel_across (private))
+    zwlr_layer_surface_v1_set_size (impl->layer_surface, 0, thickness);
+  else
+    zwlr_layer_surface_v1_set_size (impl->layer_surface, thickness, 0);
+  zwlr_layer_surface_v1_set_exclusive_zone (impl->layer_surface, thickness);
+}
+
+static void
+panel_map (GdkWindowPrivate *private)
+{
+  static const uint32_t anchors[] = {
+    0,
+    ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT,
+    ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT,
+    ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM,
+    ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT | ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM
+  };
+  GdkWindowImpl *impl = private->impl;
+
+  impl->layer_surface =
+    zwlr_layer_shell_v1_get_layer_surface (_gdk_wlr_layer_shell, impl->surface, NULL,
+                                           ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+                                           gdk_progclass ? gdk_progclass : "gtk");
+  zwlr_layer_surface_v1_add_listener (impl->layer_surface, &layer_surface_listener, private);
+  zwlr_layer_surface_v1_set_anchor (impl->layer_surface, anchors[impl->panel]);
+  panel_send_size (private);
+  impl->configured = FALSE;
+  impl->committed = FALSE;
+  wl_surface_commit (impl->surface);   /* the initial commit, no buffer */
+}
+
+/*
  * A child's subsurface is added to the surface it sits in, and placed
  * in it, when that surface is next committed: so it is to be.
  */
@@ -1147,8 +1239,13 @@ window_map (GdkWindowPrivate *private)
     {
     case GDK_WINDOW_TOPLEVEL:
     case GDK_WINDOW_DIALOG:
-      if (impl->xdg_toplevel || impl->subsurface)
+      if (impl->xdg_toplevel || impl->subsurface || impl->layer_surface)
         return;
+      if (impl->panel)
+        {
+          panel_map (private);
+          break;
+        }
       if (impl->group && impl->group->leader != private)
         {
           group_member_map (private);
@@ -1191,6 +1288,7 @@ window_map (GdkWindowPrivate *private)
       {
         GdkWindowPrivate *parent = popup_parent ();
         struct xdg_surface *parent_xdg = NULL;
+        struct zwlr_layer_surface_v1 *parent_layer = NULL;
         gint px = 0, py = 0;
 
         if (impl->xdg_popup || impl->drag_icon)
@@ -1220,8 +1318,12 @@ window_map (GdkWindowPrivate *private)
           }
 
         if (parent)
-          popup_parent_surface (parent, &parent_xdg, &px, &py);
-        if (!parent_xdg)
+          {
+            popup_parent_surface (parent, &parent_xdg, &px, &py);
+            if (!parent_xdg && parent->impl)
+              parent_layer = parent->impl->layer_surface;
+          }
+        if (!parent_xdg && !parent_layer)
           {
             /*
              * Nothing to hang it from yet. The program may be about to
@@ -1244,6 +1346,9 @@ window_map (GdkWindowPrivate *private)
           XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
         impl->xdg_popup = xdg_surface_get_popup (impl->xdg_surface,
                                                  parent_xdg, impl->positioner);
+        /* A panel's popup is given its parent by the layer shell. */
+        if (parent_layer)
+          zwlr_layer_surface_v1_get_popup (parent_layer, impl->xdg_popup);
         xdg_popup_add_listener (impl->xdg_popup, &xdg_popup_listener, private);
         impl->configured = FALSE;
         impl->committed = FALSE;
@@ -1321,6 +1426,11 @@ window_unmap (GdkWindowPrivate *private)
     {
       xdg_surface_destroy (impl->xdg_surface);
       impl->xdg_surface = NULL;
+    }
+  if (impl->layer_surface)
+    {
+      zwlr_layer_surface_v1_destroy (impl->layer_surface);
+      impl->layer_surface = NULL;
     }
   if (impl->subsurface)
     {
@@ -1656,7 +1766,7 @@ popup_initial_commit (GdkWindowPrivate *private)
    * compositor's grab in its place, so a click elsewhere closes it.
    */
   if (!impl->want_grab && gdk_xgrab_window && !gdk_xgrab_window->destroyed &&
-      parent && parent->impl && parent->impl->xdg_toplevel &&
+      parent && parent->impl && (parent->impl->xdg_toplevel || parent->impl->layer_surface) &&
       _gdk_window_native (gdk_xgrab_window, NULL, NULL) == parent)
     impl->want_grab = TRUE;
 
@@ -2391,8 +2501,16 @@ _gdk_wayland_window_move_resize (GdkWindow *window, gint x, gint y,
    * program's is not taken; either way the program hears what the
    * size is, after every request, as the window manager told it on X.
    */
-  if (private->window_type != GDK_WINDOW_TEMP && private->impl->cfg_fixed &&
-      private->impl->cfg_width > 0)
+  if (private->impl->layer_surface && private->impl->cfg_width > 0)
+    {
+      /* A panel's length is the edge's; its thickness is its own. */
+      if (panel_across (private))
+        width = private->impl->cfg_width;
+      else
+        height = private->impl->cfg_height;
+    }
+  else if (private->window_type != GDK_WINDOW_TEMP && private->impl->cfg_fixed &&
+           private->impl->cfg_width > 0)
     {
       width = private->impl->cfg_width;
       height = private->impl->cfg_height;
@@ -2409,6 +2527,8 @@ _gdk_wayland_window_move_resize (GdkWindow *window, gint x, gint y,
         _gdk_wayland_window_send_size_limits (private);
       if (private->impl->group)
         _gdk_wayland_group_layout (private->impl->group);
+      if (private->impl->layer_surface)
+        panel_send_size (private);
       private->impl->commit_pending = TRUE;
       if (private->mapped)
         expose_all (private);
@@ -3477,6 +3597,38 @@ _gdk_wayland_window_set_keep_above (GdkWindow *window, gboolean setting)
 void
 _gdk_wayland_window_set_skip_taskbar_hint (GdkWindow *window, gboolean setting)
 {
+}
+
+gboolean
+_gdk_wayland_window_set_panel (GdkWindow *window, GdkPanelEdge edge)
+{
+  GdkWindowPrivate *private = (GdkWindowPrivate *) window;
+  gboolean shown;
+
+  if (private->destroyed || !private->native || edge > GDK_PANEL_RIGHT)
+    return FALSE;
+  if (edge != GDK_PANEL_NONE && !_gdk_wlr_layer_shell)
+    return FALSE;
+  if (private->impl->panel == (guint) edge)
+    return TRUE;
+  /*
+   * Shown already, it is given its new role by showing it again. A
+   * surface's role is for life, and it may have had one, shown once
+   * and hidden: the window takes a new surface for the new role.
+   */
+  shown = private->mapped && (private->impl->xdg_toplevel || private->impl->layer_surface);
+  if (shown)
+    window_unmap (private);
+  wl_surface_destroy (private->impl->surface);
+  native_windows = g_list_remove (native_windows, private);
+  g_list_free (private->impl->outputs);
+  private->impl->outputs = NULL;
+  window_make_surface (private);
+  private->impl->panel = edge;
+  private->impl->cfg_width = private->impl->cfg_height = 0;
+  if (shown)
+    window_map (private);
+  return TRUE;
 }
 
 void

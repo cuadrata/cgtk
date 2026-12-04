@@ -719,6 +719,16 @@ typedef enum
   GDK_FUNC_CLOSE        = 1 << 5
 } GdkWMFunction;
 
+/* The edge of the screen a panel sits along (gdk_window_set_panel). */
+typedef enum
+{
+  GDK_PANEL_NONE,
+  GDK_PANEL_TOP,
+  GDK_PANEL_BOTTOM,
+  GDK_PANEL_LEFT,
+  GDK_PANEL_RIGHT
+} GdkPanelEdge;
+
 typedef void (*GdkInputFunction) (gpointer          data,
                                   gint              source,
                                   GdkInputCondition condition);

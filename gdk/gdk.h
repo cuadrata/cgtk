@@ -496,6 +496,20 @@ void          gdk_window_set_keep_above  (GdkWindow       *window,
 void          gdk_window_set_skip_taskbar_hint (GdkWindow *window,
                                                 gboolean   setting);
 
+/*
+ * A toplevel made a panel: a bar along one edge of the screen, as wide
+ * as the screen for the top and bottom edges and as tall for the
+ * sides, above other windows, which are kept out of the room it takes.
+ * Its other size, the panel's thickness, is the window's own, and it
+ * may change it. It has no title bar and is not in any taskbar.
+ * Called on a toplevel before it is shown; GDK_PANEL_NONE makes it an
+ * ordinary window again. On Wayland it needs a compositor with
+ * wlr-layer-shell, and returns FALSE without one: the window stays an
+ * ordinary one.
+ */
+gboolean      gdk_window_set_panel       (GdkWindow       *window,
+                                          GdkPanelEdge     edge);
+
 GList *       gdk_window_get_toplevels   (void);
 
 void          gdk_window_register_dnd    (GdkWindow       *window);

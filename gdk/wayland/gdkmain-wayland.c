@@ -46,6 +46,7 @@ struct wl_keyboard *_gdk_wl_keyboard = NULL;
 static struct wl_output *_gdk_wl_output = NULL;
 struct xdg_wm_base *_gdk_xdg_wm_base = NULL;
 struct zxdg_decoration_manager_v1 *_gdk_xdg_decoration_manager = NULL;
+struct zwlr_layer_shell_v1 *_gdk_wlr_layer_shell = NULL;
 #ifdef HAVE_XDG_TOPLEVEL_ICON
 struct xdg_toplevel_icon_manager_v1 *_gdk_xdg_toplevel_icon_manager = NULL;
 #endif
@@ -283,6 +284,8 @@ registry_global (void *data, struct wl_registry *registry, uint32_t name,
   else if (strcmp (interface, zxdg_decoration_manager_v1_interface.name) == 0)
     _gdk_xdg_decoration_manager = wl_registry_bind (registry, name,
                                                     &zxdg_decoration_manager_v1_interface, 1);
+  else if (strcmp (interface, zwlr_layer_shell_v1_interface.name) == 0)
+    _gdk_wlr_layer_shell = wl_registry_bind (registry, name, &zwlr_layer_shell_v1_interface, 1);
 #ifdef HAVE_XDG_TOPLEVEL_ICON
   else if (strcmp (interface, xdg_toplevel_icon_manager_v1_interface.name) == 0)
     _gdk_xdg_toplevel_icon_manager = wl_registry_bind (registry, name,

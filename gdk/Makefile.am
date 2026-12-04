@@ -143,7 +143,9 @@ wayland_protocol_sources = \
         primary-selection-unstable-v1-client-protocol.h \
         primary-selection-unstable-v1-protocol.c \
         text-input-unstable-v3-client-protocol.h \
-        text-input-unstable-v3-protocol.c
+        text-input-unstable-v3-protocol.c \
+        wlr-layer-shell-unstable-v1-client-protocol.h \
+        wlr-layer-shell-unstable-v1-protocol.c
 if HAVE_XDG_TOPLEVEL_ICON
 wayland_protocol_sources += \
         xdg-toplevel-icon-v1-client-protocol.h \
@@ -156,7 +158,8 @@ endif
 CLEANFILES += testpng.tmp testsvg.tmp
 MAINTAINERCLEANFILES =
 EXTRA_HEADERS =
-EXTRA_DIST = $(gdk_x11_c_sources) $(gdk_wayland_c_sources) $(gdk_x11_h_sources) $(gdk_wayland_h_sources) gdkx.h gdkwayland.h
+EXTRA_DIST = $(gdk_x11_c_sources) $(gdk_wayland_c_sources) $(gdk_x11_h_sources) $(gdk_wayland_h_sources) gdkx.h gdkwayland.h \
+        wayland/protocols/wlr-layer-shell-unstable-v1.xml
 
 #
 # Programs that check themselves, built and run by "make check". They
@@ -194,7 +197,9 @@ testsvg_LDADD = libgdk-1.4.la $(LDADDS)
 
 #
 # The Wayland backend, in wayland/, with the protocol code the scanner
-# makes from the protocol descriptions the system provides.
+# makes from the protocol descriptions the system provides, and from
+# wlr-layer-shell's, which no package of protocols has: it is kept in
+# wayland/protocols.
 #
 xdg-shell-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
 	$(WAYLAND_SCANNER) client-header $< $@
@@ -211,6 +216,10 @@ primary-selection-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/prim
 text-input-unstable-v3-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
 	$(WAYLAND_SCANNER) client-header $< $@
 text-input-unstable-v3-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
+	$(WAYLAND_SCANNER) private-code $< $@
+wlr-layer-shell-unstable-v1-client-protocol.h: $(srcdir)/wayland/protocols/wlr-layer-shell-unstable-v1.xml
+	$(WAYLAND_SCANNER) client-header $< $@
+wlr-layer-shell-unstable-v1-protocol.c: $(srcdir)/wayland/protocols/wlr-layer-shell-unstable-v1.xml
 	$(WAYLAND_SCANNER) private-code $< $@
 xdg-toplevel-icon-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml
 	$(WAYLAND_SCANNER) client-header $< $@

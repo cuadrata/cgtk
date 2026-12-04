@@ -67,6 +67,7 @@ struct _GdkWindowImpl
    * until X says it has moved. */
   guint root_known : 1;
   gint root_x, root_y;
+  guint panel : 3;       /* a GdkPanelEdge: a toplevel made a panel */
 };
 
 

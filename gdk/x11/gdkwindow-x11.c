@@ -884,6 +884,8 @@ _gdk_x11_window_move (GdkWindow *window,
   g_return_if_fail (window != NULL);
 
   private = (GdkWindowPrivate*) window;
+  if (!private->destroyed && private->native && private->impl->panel)
+    return;    /* a panel stays on its edge */
   if (!private->destroyed)
     {
       if (private->native)
@@ -909,6 +911,74 @@ _gdk_x11_window_move (GdkWindow *window,
     }
 }
 
+/*
+ * A panel's place: all along its edge of the screen, with the
+ * thickness asked for; and the room it takes there, which the window
+ * manager keeps other windows out of (the strut).
+ */
+static void
+x11_panel_geometry (GdkWindowPrivate *private, gint *x, gint *y,
+                    gint *width, gint *height)
+{
+  gint sw = gdk_screen_width (), sh = gdk_screen_height ();
+
+  *x = *y = 0;
+  switch (private->impl->panel)
+    {
+    case GDK_PANEL_BOTTOM:
+      *y = sh - *height;
+      /* fall through */
+    case GDK_PANEL_TOP:
+      *width = sw;
+      break;
+    case GDK_PANEL_RIGHT:
+      *x = sw - *width;
+      /* fall through */
+    case GDK_PANEL_LEFT:
+      *height = sh;
+      break;
+    default:
+      break;
+    }
+}
+
+static void
+x11_panel_strut (GdkWindowPrivate *private, gint width, gint height)
+{
+  Display *xdisplay = private->impl->xdisplay;
+  gulong strut[12] = { 0 };
+  gulong sw = GDK_X11_TO_X (gdk_screen_width ());
+  gulong sh = GDK_X11_TO_X (gdk_screen_height ());
+
+  switch (private->impl->panel)
+    {
+    case GDK_PANEL_TOP:
+      strut[2] = GDK_X11_TO_X (height);
+      strut[9] = sw - 1;
+      break;
+    case GDK_PANEL_BOTTOM:
+      strut[3] = GDK_X11_TO_X (height);
+      strut[11] = sw - 1;
+      break;
+    case GDK_PANEL_LEFT:
+      strut[0] = GDK_X11_TO_X (width);
+      strut[5] = sh - 1;
+      break;
+    case GDK_PANEL_RIGHT:
+      strut[1] = GDK_X11_TO_X (width);
+      strut[7] = sh - 1;
+      break;
+    default:
+      return;
+    }
+  XChangeProperty (xdisplay, private->impl->xwindow,
+                   XInternAtom (xdisplay, "_NET_WM_STRUT_PARTIAL", False),
+                   XA_CARDINAL, 32, PropModeReplace, (guchar *) strut, 12);
+  XChangeProperty (xdisplay, private->impl->xwindow,
+                   XInternAtom (xdisplay, "_NET_WM_STRUT", False),
+                   XA_CARDINAL, 32, PropModeReplace, (guchar *) strut, 4);
+}
+
 void
 _gdk_x11_window_resize (GdkWindow *window,
                    gint       width,
@@ -925,6 +995,11 @@ _gdk_x11_window_resize (GdkWindow *window,
 
   private = (GdkWindowPrivate*) window;
 
+  if (!private->destroyed && private->native && private->impl->panel)
+    {
+      _gdk_x11_window_move_resize (window, 0, 0, width, height);
+      return;
+    }
   if (!private->destroyed &&
       ((private->resize_count > 0) ||
        (private->width != (guint16) width) ||
@@ -971,6 +1046,11 @@ _gdk_x11_window_move_resize (GdkWindow *window,
   private = (GdkWindowPrivate*) window;
   if (!private->destroyed)
     {
+      if (private->native && private->impl->panel)
+        {
+          x11_panel_geometry (private, &x, &y, &width, &height);
+          x11_panel_strut (private, width, height);
+        }
       if (private->native)
         {
           gint ox, oy;
@@ -2533,4 +2613,33 @@ void
 _gdk_x11_window_set_skip_taskbar_hint (GdkWindow *window, gboolean setting)
 {
   x11_set_wm_state (window, "_NET_WM_STATE_SKIP_TASKBAR", setting);
+}
+
+/* A panel is a dock to the window manager, which places it as asked. */
+gboolean
+_gdk_x11_window_set_panel (GdkWindow *window, GdkPanelEdge edge)
+{
+  GdkWindowPrivate *private = (GdkWindowPrivate *) window;
+  Display *xdisplay;
+  Atom type, dock;
+
+  if (private->destroyed || !private->native || edge > GDK_PANEL_RIGHT)
+    return FALSE;
+  xdisplay = private->impl->xdisplay;
+  type = XInternAtom (xdisplay, "_NET_WM_WINDOW_TYPE", False);
+  private->impl->panel = edge;
+  if (edge == GDK_PANEL_NONE)
+    {
+      XDeleteProperty (xdisplay, private->impl->xwindow, type);
+      XDeleteProperty (xdisplay, private->impl->xwindow,
+                       XInternAtom (xdisplay, "_NET_WM_STRUT_PARTIAL", False));
+      XDeleteProperty (xdisplay, private->impl->xwindow,
+                       XInternAtom (xdisplay, "_NET_WM_STRUT", False));
+      return TRUE;
+    }
+  dock = XInternAtom (xdisplay, "_NET_WM_WINDOW_TYPE_DOCK", False);
+  XChangeProperty (xdisplay, private->impl->xwindow, type, XA_ATOM, 32,
+                   PropModeReplace, (guchar *) &dock, 1);
+  _gdk_x11_window_move_resize (window, 0, 0, private->width, private->height);
+  return TRUE;
 }

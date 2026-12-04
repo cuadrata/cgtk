@@ -480,6 +480,16 @@ gdk_window_set_skip_taskbar_hint (GdkWindow *window, gboolean setting)
   _gdk_backend->window_set_skip_taskbar_hint (window, setting);
 }
 
+gboolean
+gdk_window_set_panel (GdkWindow *window, GdkPanelEdge edge)
+{
+  g_return_val_if_fail (window != NULL, FALSE);
+
+  if (((GdkWindowPrivate *) window)->window_type != GDK_WINDOW_TOPLEVEL)
+    return FALSE;
+  return _gdk_backend->window_set_panel (window, edge);
+}
+
 void
 gdk_window_set_child_shapes (GdkWindow *window)
 {
