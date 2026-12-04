@@ -110,6 +110,26 @@ gint gdk_screen_width_mm  (void);
 gint gdk_screen_height_mm (void);
 
 /*
+ * Monitors: the outputs the screen is shown on, numbered from 0 in the
+ * window system's order. Where it tells of none, there is one, the
+ * screen. A monitor's geometry is its place and size in the screen's
+ * coordinates, and its name the window system's for it, "DP-1" say, or
+ * NULL where it has none; the name is the caller's to free.
+ *
+ * Monitors come and go, and numbers with them: what watches is called,
+ * from the main loop, after they have changed, and asks again.
+ */
+typedef void (*GdkMonitorsFunc) (gpointer data);
+
+gint     gdk_monitor_count        (void);
+gboolean gdk_monitor_get_geometry (gint          monitor,
+                                   GdkRectangle *geometry);
+gchar *  gdk_monitor_get_name     (gint          monitor);
+guint    gdk_monitors_watch       (GdkMonitorsFunc func,
+                                   gpointer        data);
+void     gdk_monitors_unwatch     (guint           id);
+
+/*
  * Device pixels for each pixel the toolkit works in, on a display
  * that wants its windows bigger: 1 on an ordinary one, 2 on most
  * "HiDPI" ones. Every size and position GDK takes or gives is in
@@ -509,6 +529,13 @@ void          gdk_window_set_skip_taskbar_hint (GdkWindow *window,
  */
 gboolean      gdk_window_set_panel       (GdkWindow       *window,
                                           GdkPanelEdge     edge);
+/*
+ * The monitor a panel is along the edge of; -1, the default, for the
+ * one the window system chooses. On a monitor that goes, a panel gets
+ * GDK_DELETE on Wayland.
+ */
+gboolean      gdk_window_set_monitor     (GdkWindow       *window,
+                                          gint             monitor);
 
 GList *       gdk_window_get_toplevels   (void);
 

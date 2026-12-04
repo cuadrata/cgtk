@@ -49,6 +49,8 @@ const GdkBackend _gdk_x11_backend = {
   _gdk_x11_screen_height,
   _gdk_x11_screen_width_mm,
   _gdk_x11_screen_height_mm,
+  _gdk_x11_monitor_count,
+  _gdk_x11_monitor_get,
   _gdk_x11_can_place_toplevels,
   _gdk_x11_error_trap_push,
   _gdk_x11_error_trap_pop,
@@ -105,6 +107,7 @@ const GdkBackend _gdk_x11_backend = {
   _gdk_x11_window_set_keep_above,
   _gdk_x11_window_set_skip_taskbar_hint,
   _gdk_x11_window_set_panel,
+  _gdk_x11_window_set_monitor,
   _gdk_x11_window_register_dnd,
 
   /* pointer and keyboard */

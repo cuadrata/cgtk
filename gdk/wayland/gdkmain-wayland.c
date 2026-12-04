@@ -32,6 +32,8 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include "gdk.h"
+#include "gdkbackend.h"
+#include "gdkwayland.h"
 #include "gdkprivate-wayland.h"
 #include "gdkbackend-wayland.h"
 
@@ -110,7 +112,8 @@ static const struct xdg_wm_base_listener xdg_wm_base_listener = {
 
 /*
  * Outputs. The first is the display, for the screen size; every one
- * is kept for its scale, which is what its windows are drawn at.
+ * is kept for its scale, which is what its windows are drawn at, and
+ * is a monitor once the compositor has told all about it.
  */
 typedef struct
 {
@@ -121,7 +124,18 @@ typedef struct
   gint pending_scale;             /* until done says it is in effect */
   gint width, height;             /* the current mode, in its own pixels */
   gint refresh;                   /* and how often it is shown, in mHz */
+  gint x, y;                      /* where it is, in the compositor's space */
+  gchar *output_name;             /* "DP-1", from version 4 */
+  gboolean ready;                 /* done has come */
+  /* What xdg-output says, where the compositor has it: where the
+   * output is and how big, in the compositor's own units, which
+   * wl_output's place does not say on most. */
+  struct zxdg_output_v1 *xdg_output;
+  gint lx, ly, lwidth, lheight;
+  gboolean logical;
 } GdkWaylandOutput;
+
+static struct zxdg_output_manager_v1 *xdg_output_manager = NULL;
 
 static GList *outputs = NULL;
 
@@ -133,6 +147,8 @@ output_geometry (void *data, struct wl_output *output, int32_t x, int32_t y,
 {
   GdkWaylandOutput *out = data;
 
+  out->x = x;
+  out->y = y;
   out->width_mm = physical_width;
   out->height_mm = physical_height;
   if (output == _gdk_wl_output)
@@ -172,7 +188,25 @@ output_done (void *data, struct wl_output *output)
       _gdk_wayland_display_width = out->width / out->scale / _gdk_wayland_zoom;
       _gdk_wayland_display_height = out->height / out->scale / _gdk_wayland_zoom;
     }
+  out->ready = TRUE;
+  _gdk_monitors_changed ();
 }
+
+#ifdef WL_OUTPUT_NAME_SINCE_VERSION
+static void
+output_name (void *data, struct wl_output *output, const char *name)
+{
+  GdkWaylandOutput *out = data;
+
+  g_free (out->output_name);
+  out->output_name = g_strdup (name);
+}
+
+static void
+output_description (void *data, struct wl_output *output, const char *description)
+{
+}
+#endif
 
 static void
 output_scale (void *data, struct wl_output *output, int32_t factor)
@@ -222,13 +256,149 @@ outputs_scale (void)
   return scale;
 }
 
-/* Outputs are bound at version 2 or lower, which send no later events. */
+/* Outputs are bound at version 4 where the library knows of it, for
+ * their names, and at 2 where it does not. */
+#ifdef WL_OUTPUT_NAME_SINCE_VERSION
+#define OUTPUT_VERSION 4
+#else
+#define OUTPUT_VERSION 2
+#endif
 static const struct wl_output_listener output_listener = {
   .geometry = output_geometry,
   .mode = output_mode,
   .done = output_done,
   .scale = output_scale,
+#ifdef WL_OUTPUT_NAME_SINCE_VERSION
+  .name = output_name,
+  .description = output_description,
+#endif
 };
+
+static void
+xdg_output_position (void *data, struct zxdg_output_v1 *xdg, int32_t x, int32_t y)
+{
+  GdkWaylandOutput *out = data;
+
+  out->lx = x;
+  out->ly = y;
+}
+
+static void
+xdg_output_size (void *data, struct zxdg_output_v1 *xdg, int32_t width, int32_t height)
+{
+  GdkWaylandOutput *out = data;
+
+  out->lwidth = width;
+  out->lheight = height;
+  out->logical = width > 0 && height > 0;
+}
+
+static void
+xdg_output_done (void *data, struct zxdg_output_v1 *xdg)
+{
+  /* From version 3, wl_output's done says it all is in effect. */
+  if (zxdg_output_v1_get_version (xdg) < 3)
+    _gdk_monitors_changed ();
+}
+
+static void
+xdg_output_name (void *data, struct zxdg_output_v1 *xdg, const char *name)
+{
+  GdkWaylandOutput *out = data;
+
+  if (!out->output_name)
+    out->output_name = g_strdup (name);
+}
+
+static void
+xdg_output_description (void *data, struct zxdg_output_v1 *xdg, const char *description)
+{
+}
+
+static const struct zxdg_output_v1_listener xdg_output_listener = {
+  xdg_output_position,
+  xdg_output_size,
+  xdg_output_done,
+  xdg_output_name,
+  xdg_output_description
+};
+
+static void
+output_get_xdg (GdkWaylandOutput *out)
+{
+  if (!xdg_output_manager || out->xdg_output)
+    return;
+  out->xdg_output = zxdg_output_manager_v1_get_xdg_output (xdg_output_manager, out->output);
+  zxdg_output_v1_add_listener (out->xdg_output, &xdg_output_listener, out);
+}
+
+/* ---- monitors: the outputs that have said all about themselves ---- */
+
+static GdkWaylandOutput *
+monitor_nth (gint monitor)
+{
+  GList *l;
+
+  for (l = outputs; l; l = l->next)
+    {
+      GdkWaylandOutput *out = l->data;
+
+      if (out->ready && monitor-- == 0)
+        return out;
+    }
+  return NULL;
+}
+
+gint
+_gdk_wayland_monitor_count (void)
+{
+  GList *l;
+  gint n = 0;
+
+  for (l = outputs; l; l = l->next)
+    if (((GdkWaylandOutput *) l->data)->ready)
+      n++;
+  return n;
+}
+
+gboolean
+_gdk_wayland_monitor_get (gint monitor, GdkRectangle *geometry, gchar **name)
+{
+  GdkWaylandOutput *out = monitor_nth (monitor);
+
+  if (!out)
+    return FALSE;
+  if (out->logical)
+    {
+      geometry->x = out->lx / _gdk_wayland_zoom;
+      geometry->y = out->ly / _gdk_wayland_zoom;
+      geometry->width = out->lwidth / _gdk_wayland_zoom;
+      geometry->height = out->lheight / _gdk_wayland_zoom;
+    }
+  else
+    {
+      geometry->x = out->x / _gdk_wayland_zoom;
+      geometry->y = out->y / _gdk_wayland_zoom;
+      geometry->width = out->width / out->scale / _gdk_wayland_zoom;
+      geometry->height = out->height / out->scale / _gdk_wayland_zoom;
+    }
+  *name = g_strdup (out->output_name);
+  return TRUE;
+}
+
+struct wl_output *
+gdk_wayland_monitor_output (gint monitor)
+{
+  GdkWaylandOutput *out = monitor_nth (monitor);
+
+  return out ? out->output : NULL;
+}
+
+struct wl_seat *
+gdk_wayland_seat (void)
+{
+  return _gdk_wl_seat;
+}
 
 static void
 seat_capabilities (void *data, struct wl_seat *seat, uint32_t capabilities)
@@ -267,11 +437,12 @@ registry_global (void *data, struct wl_registry *registry, uint32_t name,
       GdkWaylandOutput *out = g_new0 (GdkWaylandOutput, 1);
 
       out->output = wl_registry_bind (registry, name, &wl_output_interface,
-                                      MIN (version, 2));
+                                      MIN (version, OUTPUT_VERSION));
       out->name = name;
       out->scale = out->pending_scale = 1;
       wl_output_add_listener (out->output, &output_listener, out);
       outputs = g_list_append (outputs, out);
+      output_get_xdg (out);
       if (!_gdk_wl_output)
         _gdk_wl_output = out->output;
     }
@@ -284,6 +455,15 @@ registry_global (void *data, struct wl_registry *registry, uint32_t name,
   else if (strcmp (interface, zxdg_decoration_manager_v1_interface.name) == 0)
     _gdk_xdg_decoration_manager = wl_registry_bind (registry, name,
                                                     &zxdg_decoration_manager_v1_interface, 1);
+  else if (strcmp (interface, zxdg_output_manager_v1_interface.name) == 0 && !xdg_output_manager)
+    {
+      GList *l;
+
+      xdg_output_manager = wl_registry_bind (registry, name, &zxdg_output_manager_v1_interface,
+                                             MIN (version, 3));
+      for (l = outputs; l; l = l->next)
+        output_get_xdg (l->data);
+    }
   else if (strcmp (interface, zwlr_layer_shell_v1_interface.name) == 0)
     _gdk_wlr_layer_shell = wl_registry_bind (registry, name, &zwlr_layer_shell_v1_interface, 1);
 #ifdef HAVE_XDG_TOPLEVEL_ICON
@@ -331,9 +511,16 @@ registry_global_remove (void *data, struct wl_registry *registry, uint32_t name)
               _gdk_wayland_display_height_mm = next->height_mm;
             }
         }
-      wl_output_destroy (out->output);
+      if (wl_output_get_version (out->output) >= 3)
+        wl_output_release (out->output);
+      else
+        wl_output_destroy (out->output);
+      if (out->xdg_output)
+        zxdg_output_v1_destroy (out->xdg_output);
+      g_free (out->output_name);
       g_free (out);
       _gdk_wayland_outputs_changed ();
+      _gdk_monitors_changed ();
       return;
     }
 }

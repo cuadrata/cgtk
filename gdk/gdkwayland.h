@@ -58,6 +58,14 @@ struct wl_surface *gdk_wayland_window_surface (GdkWindow *window);
  */
 gint gdk_wayland_window_buffer_scale (GdkWindow *window);
 
+/*
+ * The output that is a monitor (see gdk_monitor_count ()), and the seat:
+ * GDK's own, the same objects the compositor names to the program in
+ * its events, as a workspace's output or a window's. NULL for none.
+ */
+struct wl_output *gdk_wayland_monitor_output (gint monitor);
+struct wl_seat *gdk_wayland_seat (void);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

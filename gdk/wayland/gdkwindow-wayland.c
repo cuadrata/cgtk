@@ -1190,7 +1190,7 @@ panel_map (GdkWindowPrivate *private)
   GdkWindowImpl *impl = private->impl;
 
   impl->layer_surface =
-    zwlr_layer_shell_v1_get_layer_surface (_gdk_wlr_layer_shell, impl->surface, NULL,
+    zwlr_layer_shell_v1_get_layer_surface (_gdk_wlr_layer_shell, impl->surface, impl->panel_output,
                                            ZWLR_LAYER_SHELL_V1_LAYER_TOP,
                                            gdk_progclass ? gdk_progclass : "gtk");
   zwlr_layer_surface_v1_add_listener (impl->layer_surface, &layer_surface_listener, private);
@@ -2001,6 +2001,8 @@ _gdk_wayland_window_output_gone (struct wl_output *output)
     {
       GdkWindowPrivate *private = l->data;
 
+      if (!private->destroyed && private->impl && private->impl->panel_output == output)
+        private->impl->panel_output = NULL;   /* the compositor closes the panel */
       if (private->destroyed || !private->impl ||
           !g_list_find (private->impl->outputs, output))
         continue;
@@ -3599,24 +3601,16 @@ _gdk_wayland_window_set_skip_taskbar_hint (GdkWindow *window, gboolean setting)
 {
 }
 
-gboolean
-_gdk_wayland_window_set_panel (GdkWindow *window, GdkPanelEdge edge)
+/*
+ * A panel's role changes, or where it is: shown already, it is given the
+ * new by showing it again. A surface's role is for life, and it may have
+ * had one, shown once and hidden: the window takes a new surface for it.
+ */
+static void
+panel_remake (GdkWindowPrivate *private, GdkPanelEdge edge, struct wl_output *output)
 {
-  GdkWindowPrivate *private = (GdkWindowPrivate *) window;
-  gboolean shown;
+  gboolean shown = private->mapped && (private->impl->xdg_toplevel || private->impl->layer_surface);
 
-  if (private->destroyed || !private->native || edge > GDK_PANEL_RIGHT)
-    return FALSE;
-  if (edge != GDK_PANEL_NONE && !_gdk_wlr_layer_shell)
-    return FALSE;
-  if (private->impl->panel == (guint) edge)
-    return TRUE;
-  /*
-   * Shown already, it is given its new role by showing it again. A
-   * surface's role is for life, and it may have had one, shown once
-   * and hidden: the window takes a new surface for the new role.
-   */
-  shown = private->mapped && (private->impl->xdg_toplevel || private->impl->layer_surface);
   if (shown)
     window_unmap (private);
   wl_surface_destroy (private->impl->surface);
@@ -3625,9 +3619,41 @@ _gdk_wayland_window_set_panel (GdkWindow *window, GdkPanelEdge edge)
   private->impl->outputs = NULL;
   window_make_surface (private);
   private->impl->panel = edge;
+  private->impl->panel_output = output;
   private->impl->cfg_width = private->impl->cfg_height = 0;
   if (shown)
     window_map (private);
+}
+
+gboolean
+_gdk_wayland_window_set_panel (GdkWindow *window, GdkPanelEdge edge)
+{
+  GdkWindowPrivate *private = (GdkWindowPrivate *) window;
+
+  if (private->destroyed || !private->native || edge > GDK_PANEL_RIGHT)
+    return FALSE;
+  if (edge != GDK_PANEL_NONE && !_gdk_wlr_layer_shell)
+    return FALSE;
+  if (private->impl->panel != (guint) edge)
+    panel_remake (private, edge, private->impl->panel_output);
+  return TRUE;
+}
+
+gboolean
+_gdk_wayland_window_set_monitor (GdkWindow *window, gint monitor)
+{
+  GdkWindowPrivate *private = (GdkWindowPrivate *) window;
+  struct wl_output *output = monitor >= 0 ? gdk_wayland_monitor_output (monitor) : NULL;
+
+  if (private->destroyed || !private->native || (monitor >= 0 && !output))
+    return FALSE;
+  if (private->impl->panel_output == output)
+    return TRUE;
+  /* Only a panel is put on a monitor of its own choosing; it is kept for one. */
+  if (private->impl->layer_surface || private->impl->panel)
+    panel_remake (private, private->impl->panel, output);
+  else
+    private->impl->panel_output = output;
   return TRUE;
 }
 

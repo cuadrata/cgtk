@@ -480,6 +480,139 @@ gdk_window_set_skip_taskbar_hint (GdkWindow *window, gboolean setting)
   _gdk_backend->window_set_skip_taskbar_hint (window, setting);
 }
 
+/* ---- monitors ---- */
+
+typedef struct
+{
+  guint id;
+  GdkMonitorsFunc func;
+  gpointer data;
+} GdkMonitorsWatch;
+
+static GList *monitors_watches = NULL;
+static guint monitors_next_id = 1;
+static guint monitors_idle = 0;
+
+gint
+gdk_monitor_count (void)
+{
+  return MAX (_gdk_backend->monitor_count (), 1);
+}
+
+/* The one there is where the window system tells of none: the screen. */
+static gboolean
+monitor_get (gint monitor, GdkRectangle *geometry, gchar **name)
+{
+  if (_gdk_backend->monitor_count () > 0)
+    return _gdk_backend->monitor_get (monitor, geometry, name);
+  if (monitor != 0)
+    return FALSE;
+  geometry->x = geometry->y = 0;
+  geometry->width = gdk_screen_width ();
+  geometry->height = gdk_screen_height ();
+  *name = NULL;
+  return TRUE;
+}
+
+gboolean
+gdk_monitor_get_geometry (gint monitor, GdkRectangle *geometry)
+{
+  GdkRectangle rect;
+  gchar *name = NULL;
+
+  if (!monitor_get (monitor, &rect, &name))
+    return FALSE;
+  g_free (name);
+  if (geometry)
+    *geometry = rect;
+  return TRUE;
+}
+
+gchar *
+gdk_monitor_get_name (gint monitor)
+{
+  GdkRectangle rect;
+  gchar *name = NULL;
+
+  if (!monitor_get (monitor, &rect, &name))
+    return NULL;
+  return name;
+}
+
+guint
+gdk_monitors_watch (GdkMonitorsFunc func, gpointer data)
+{
+  GdkMonitorsWatch *watch;
+
+  g_return_val_if_fail (func != NULL, 0);
+
+  watch = g_new (GdkMonitorsWatch, 1);
+  watch->id = monitors_next_id++;
+  watch->func = func;
+  watch->data = data;
+  monitors_watches = g_list_append (monitors_watches, watch);
+  /* The backend learns of changes once it is asked: X ever after. */
+  _gdk_backend->monitor_count ();
+  return watch->id;
+}
+
+void
+gdk_monitors_unwatch (guint id)
+{
+  GList *l;
+
+  for (l = monitors_watches; l; l = l->next)
+    {
+      GdkMonitorsWatch *watch = l->data;
+
+      if (watch->id == id)
+        {
+          monitors_watches = g_list_remove_link (monitors_watches, l);
+          g_list_free_1 (l);
+          g_free (watch);
+          return;
+        }
+    }
+}
+
+static gboolean
+monitors_tell (gpointer data)
+{
+  GList *l, *copy;
+
+  monitors_idle = 0;
+  /* A watcher may stop watching, or start, as it is told. */
+  copy = g_list_copy (monitors_watches);
+  for (l = copy; l; l = l->next)
+    if (g_list_find (monitors_watches, l->data))
+      {
+        GdkMonitorsWatch *watch = l->data;
+
+        watch->func (watch->data);
+      }
+  g_list_free (copy);
+  return FALSE;
+}
+
+void
+_gdk_monitors_changed (void)
+{
+  if (monitors_watches && !monitors_idle)
+    monitors_idle = g_idle_add (monitors_tell, NULL);
+}
+
+gboolean
+gdk_window_set_monitor (GdkWindow *window, gint monitor)
+{
+  g_return_val_if_fail (window != NULL, FALSE);
+
+  if (((GdkWindowPrivate *) window)->window_type != GDK_WINDOW_TOPLEVEL)
+    return FALSE;
+  if (monitor < -1 || monitor >= gdk_monitor_count ())
+    return FALSE;
+  return _gdk_backend->window_set_monitor (window, monitor);
+}
+
 gboolean
 gdk_window_set_panel (GdkWindow *window, GdkPanelEdge edge)
 {

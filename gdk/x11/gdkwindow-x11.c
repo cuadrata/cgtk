@@ -916,26 +916,41 @@ _gdk_x11_window_move (GdkWindow *window,
  * thickness asked for; and the room it takes there, which the window
  * manager keeps other windows out of (the strut).
  */
+/* The monitor a panel is on, or the screen. */
+static void
+x11_panel_monitor (GdkWindowPrivate *private, GdkRectangle *mon)
+{
+  if (private->impl->panel_monitor <= 0 ||
+      !gdk_monitor_get_geometry (private->impl->panel_monitor - 1, mon))
+    {
+      mon->x = mon->y = 0;
+      mon->width = gdk_screen_width ();
+      mon->height = gdk_screen_height ();
+    }
+}
+
 static void
 x11_panel_geometry (GdkWindowPrivate *private, gint *x, gint *y,
                     gint *width, gint *height)
 {
-  gint sw = gdk_screen_width (), sh = gdk_screen_height ();
+  GdkRectangle mon;
 
-  *x = *y = 0;
+  x11_panel_monitor (private, &mon);
+  *x = mon.x;
+  *y = mon.y;
   switch (private->impl->panel)
     {
     case GDK_PANEL_BOTTOM:
-      *y = sh - *height;
+      *y = mon.y + mon.height - *height;
       /* fall through */
     case GDK_PANEL_TOP:
-      *width = sw;
+      *width = mon.width;
       break;
     case GDK_PANEL_RIGHT:
-      *x = sw - *width;
+      *x = mon.x + mon.width - *width;
       /* fall through */
     case GDK_PANEL_LEFT:
-      *height = sh;
+      *height = mon.height;
       break;
     default:
       break;
@@ -947,26 +962,39 @@ x11_panel_strut (GdkWindowPrivate *private, gint width, gint height)
 {
   Display *xdisplay = private->impl->xdisplay;
   gulong strut[12] = { 0 };
-  gulong sw = GDK_X11_TO_X (gdk_screen_width ());
-  gulong sh = GDK_X11_TO_X (gdk_screen_height ());
+  glong sw = GDK_X11_TO_X (gdk_screen_width ());
+  glong sh = GDK_X11_TO_X (gdk_screen_height ());
+  GdkRectangle mon;
+  glong mx, my, mw, mh;
 
+  /* The struts are counted from the screen's edges, over the monitor's
+   * part of them. */
+  x11_panel_monitor (private, &mon);
+  mx = GDK_X11_TO_X (mon.x);
+  my = GDK_X11_TO_X (mon.y);
+  mw = GDK_X11_TO_X (mon.width);
+  mh = GDK_X11_TO_X (mon.height);
   switch (private->impl->panel)
     {
     case GDK_PANEL_TOP:
-      strut[2] = GDK_X11_TO_X (height);
-      strut[9] = sw - 1;
+      strut[2] = my + GDK_X11_TO_X (height);
+      strut[8] = mx;
+      strut[9] = mx + mw - 1;
       break;
     case GDK_PANEL_BOTTOM:
-      strut[3] = GDK_X11_TO_X (height);
-      strut[11] = sw - 1;
+      strut[3] = MAX (sh - (my + mh), 0) + GDK_X11_TO_X (height);
+      strut[10] = mx;
+      strut[11] = mx + mw - 1;
       break;
     case GDK_PANEL_LEFT:
-      strut[0] = GDK_X11_TO_X (width);
-      strut[5] = sh - 1;
+      strut[0] = mx + GDK_X11_TO_X (width);
+      strut[4] = my;
+      strut[5] = my + mh - 1;
       break;
     case GDK_PANEL_RIGHT:
-      strut[1] = GDK_X11_TO_X (width);
-      strut[7] = sh - 1;
+      strut[1] = MAX (sw - (mx + mw), 0) + GDK_X11_TO_X (width);
+      strut[6] = my;
+      strut[7] = my + mh - 1;
       break;
     default:
       return;
@@ -1876,6 +1904,7 @@ typedef struct
 {
   gint x, y, width, height;     /* in X's pixels, of the root window */
   gint rate;                    /* thousandths of a hertz */
+  gchar *name;                  /* its first output's, "DP-1" */
 } GdkX11Screen;
 
 static GdkX11Screen *randr_screens = NULL;
@@ -1925,6 +1954,8 @@ randr_read (void)
   XRRScreenResources *resources;
   gint i, j;
 
+  for (i = 0; i < randr_n_screens; i++)
+    g_free (randr_screens[i].name);
   g_free (randr_screens);
   randr_screens = NULL;
   randr_n_screens = 0;
@@ -1961,6 +1992,17 @@ randr_read (void)
           screen->rate = 0;
           if (mode->hTotal > 0 && lines > 0 && mode->dotClock > 0)
             screen->rate = (gint) (mode->dotClock * 1000.0 / (mode->hTotal * lines) + 0.5);
+          screen->name = NULL;
+          if (crtc->noutput > 0)
+            {
+              XRROutputInfo *output = XRRGetOutputInfo (gdk_display, resources, crtc->outputs[0]);
+
+              if (output)
+                {
+                  screen->name = g_strndup (output->name, output->nameLen);
+                  XRRFreeOutputInfo (output);
+                }
+            }
           randr_n_screens++;
           break;
         }
@@ -1982,8 +2024,54 @@ _gdk_x11_screen_event (XEvent *xevent)
        xevent->type == randr_event_base + RRNotify))
     {
       XRRUpdateConfiguration (xevent);
+      if (randr_n_screens > 0)
+        {
+          gint i;
+
+          for (i = 0; i < randr_n_screens; i++)
+            g_free (randr_screens[i].name);
+        }
+      g_free (randr_screens);
+      randr_screens = NULL;
       randr_n_screens = -1;
+      _gdk_monitors_changed ();
     }
+#endif
+}
+
+/* Monitors are RandR's screens, the CRTCs that show something; without
+ * RandR there are none, and GDK makes the screen the one. */
+gint
+_gdk_x11_monitor_count (void)
+{
+#ifdef HAVE_XRANDR
+  if (!randr_init ())
+    return 0;
+  if (randr_n_screens < 0)
+    randr_read ();
+  return randr_n_screens;
+#else
+  return 0;
+#endif
+}
+
+gboolean
+_gdk_x11_monitor_get (gint monitor, GdkRectangle *geometry, gchar **name)
+{
+#ifdef HAVE_XRANDR
+  const GdkX11Screen *screen;
+
+  if (monitor < 0 || monitor >= _gdk_x11_monitor_count ())
+    return FALSE;
+  screen = &randr_screens[monitor];
+  geometry->x = GDK_X11_FROM_X (screen->x);
+  geometry->y = GDK_X11_FROM_X (screen->y);
+  geometry->width = GDK_X11_FROM_X (screen->width);
+  geometry->height = GDK_X11_FROM_X (screen->height);
+  *name = g_strdup (screen->name);
+  return TRUE;
+#else
+  return FALSE;
 #endif
 }
 
@@ -2613,6 +2701,19 @@ void
 _gdk_x11_window_set_skip_taskbar_hint (GdkWindow *window, gboolean setting)
 {
   x11_set_wm_state (window, "_NET_WM_STATE_SKIP_TASKBAR", setting);
+}
+
+gboolean
+_gdk_x11_window_set_monitor (GdkWindow *window, gint monitor)
+{
+  GdkWindowPrivate *private = (GdkWindowPrivate *) window;
+
+  if (private->destroyed || !private->native)
+    return FALSE;
+  private->impl->panel_monitor = monitor + 1;
+  if (private->impl->panel)
+    _gdk_x11_window_move_resize (window, 0, 0, private->width, private->height);
+  return TRUE;
 }
 
 /* A panel is a dock to the window manager, which places it as asked. */

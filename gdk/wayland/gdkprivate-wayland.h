@@ -45,6 +45,7 @@
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "xdg-output-unstable-v1-client-protocol.h"
 #ifdef HAVE_XDG_TOPLEVEL_ICON
 #include "xdg-toplevel-icon-v1-client-protocol.h"
 #endif
@@ -99,6 +100,7 @@ struct _GdkWindowImpl
   struct zxdg_toplevel_decoration_v1 *decoration;
   struct wl_subsurface *subsurface;
   struct zwlr_layer_surface_v1 *layer_surface;  /* for a panel */
+  struct wl_output *panel_output; /* the output it is on, or NULL for any */
   struct wl_callback *frame;      /* the frame callback awaited, if any */
   gint64 frame_asked;            /* when it was asked for, in ms on a clock not set */
   struct wl_region *shape;        /* the input region, from a shape mask */

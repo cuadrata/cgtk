@@ -114,6 +114,8 @@ struct _GdkBackend
   gint (*screen_height) (void);
   gint (*screen_width_mm) (void);
   gint (*screen_height_mm) (void);
+  gint (*monitor_count) (void);
+  gboolean (*monitor_get) (gint monitor, GdkRectangle *geometry, gchar **name);
   gboolean (*can_place_toplevels) (void);
   void (*error_trap_push) (void);
   gint (*error_trap_pop) (void);
@@ -170,6 +172,7 @@ struct _GdkBackend
   void (*window_set_keep_above) (GdkWindow *window, gboolean setting);
   void (*window_set_skip_taskbar_hint) (GdkWindow *window, gboolean setting);
   gboolean (*window_set_panel) (GdkWindow *window, GdkPanelEdge edge);
+  gboolean (*window_set_monitor) (GdkWindow *window, gint monitor);
   void (*window_register_dnd) (GdkWindow *window);
 
   /* pointer and keyboard */
@@ -240,5 +243,9 @@ const GdkBackend *_gdk_backend_choose (void);
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */
+
+/* For a backend: the monitors are not what they were. Watchers hear of it
+ * from the main loop, once for however many changes came together. */
+void _gdk_monitors_changed (void);
 
 #endif /* __GDK_BACKEND_H__ */

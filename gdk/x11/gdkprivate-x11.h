@@ -68,6 +68,7 @@ struct _GdkWindowImpl
   guint root_known : 1;
   gint root_x, root_y;
   guint panel : 3;       /* a GdkPanelEdge: a toplevel made a panel */
+  gint panel_monitor;    /* its monitor and one, or 0 for the screen */
 };
 
 

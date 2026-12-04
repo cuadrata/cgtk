@@ -145,7 +145,9 @@ wayland_protocol_sources = \
         text-input-unstable-v3-client-protocol.h \
         text-input-unstable-v3-protocol.c \
         wlr-layer-shell-unstable-v1-client-protocol.h \
-        wlr-layer-shell-unstable-v1-protocol.c
+        wlr-layer-shell-unstable-v1-protocol.c \
+        xdg-output-unstable-v1-client-protocol.h \
+        xdg-output-unstable-v1-protocol.c
 if HAVE_XDG_TOPLEVEL_ICON
 wayland_protocol_sources += \
         xdg-toplevel-icon-v1-client-protocol.h \
@@ -216,6 +218,10 @@ primary-selection-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/prim
 text-input-unstable-v3-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
 	$(WAYLAND_SCANNER) client-header $< $@
 text-input-unstable-v3-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
+	$(WAYLAND_SCANNER) private-code $< $@
+xdg-output-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml
+	$(WAYLAND_SCANNER) client-header $< $@
+xdg-output-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml
 	$(WAYLAND_SCANNER) private-code $< $@
 wlr-layer-shell-unstable-v1-client-protocol.h: $(srcdir)/wayland/protocols/wlr-layer-shell-unstable-v1.xml
 	$(WAYLAND_SCANNER) client-header $< $@

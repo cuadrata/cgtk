@@ -49,6 +49,8 @@ const GdkBackend _gdk_wayland_backend = {
   _gdk_wayland_screen_height,
   _gdk_wayland_screen_width_mm,
   _gdk_wayland_screen_height_mm,
+  _gdk_wayland_monitor_count,
+  _gdk_wayland_monitor_get,
   _gdk_wayland_can_place_toplevels,
   _gdk_wayland_error_trap_push,
   _gdk_wayland_error_trap_pop,
@@ -105,6 +107,7 @@ const GdkBackend _gdk_wayland_backend = {
   _gdk_wayland_window_set_keep_above,
   _gdk_wayland_window_set_skip_taskbar_hint,
   _gdk_wayland_window_set_panel,
+  _gdk_wayland_window_set_monitor,
   _gdk_wayland_window_register_dnd,
 
   /* pointer and keyboard */
