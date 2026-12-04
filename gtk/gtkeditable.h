@@ -197,6 +197,11 @@ void       _gtk_editable_popup_menu     (GtkEditable    *editable,
 gboolean   _gtk_editable_popup_key      (GdkEventKey    *event);
 /* For their unrealize: the input context leaves their windows. */
 void       _gtk_editable_im_unrealize   (GtkEditable    *editable);
+/* Whether a key is an accelerator of the window the editable is in,
+ * or the letter of an item in its menu bar, and would do something
+ * now. */
+gboolean   _gtk_editable_key_is_accelerator (GtkEditable *editable,
+                                             GdkEventKey *event);
 
 void       gtk_editable_changed         (GtkEditable    *editable);
 void       gtk_editable_set_position    (GtkEditable    *editable,

@@ -67,6 +67,8 @@ struct _GtkCheckMenuItemClass
 GtkType    gtk_check_menu_item_get_type        (void);
 GtkWidget* gtk_check_menu_item_new             (void);
 GtkWidget* gtk_check_menu_item_new_with_label  (const gchar      *label);
+/* with an underlined letter that chooses it: see gtkmenuitem.h */
+GtkWidget* gtk_check_menu_item_new_with_mnemonic (const gchar    *label);
 void       gtk_check_menu_item_set_active      (GtkCheckMenuItem *check_menu_item,
                                                 gboolean          is_active);
 /* Private: the size of the indicator, from the style */

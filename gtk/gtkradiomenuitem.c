@@ -137,6 +137,20 @@ gtk_radio_menu_item_new_with_label (GSList *group,
   return radio_menu_item;
 }
 
+GtkWidget*
+gtk_radio_menu_item_new_with_mnemonic (GSList      *group,
+                                       const gchar *label)
+{
+  GtkWidget *radio_menu_item;
+
+  g_return_val_if_fail (label != NULL, NULL);
+
+  radio_menu_item = gtk_radio_menu_item_new_with_label (group, "");
+  _gtk_menu_item_set_mnemonic (GTK_MENU_ITEM (radio_menu_item), label);
+
+  return radio_menu_item;
+}
+
 GSList*
 gtk_radio_menu_item_group (GtkRadioMenuItem *radio_menu_item)
 {

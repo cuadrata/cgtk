@@ -37,6 +37,8 @@
 #include "gtksignal.h"
 #include "gtkwindow.h"
 #include "gtkbindings.h"
+#include "gtkmenubar.h"
+#include "gtkmenuitem.h"
 #include "gtkmain.h"
 
 /* TODO: remove this define and assorted code in 1.3 and fix up the
@@ -1372,6 +1374,57 @@ gtk_window_configure_event (GtkWidget         *widget,
   return TRUE;
 }
 
+/* The menu bars of a window, as far as they are shown and may be
+ * used, are gone through in the order they were added to it.
+ */
+typedef struct
+{
+  guint      keyval;
+  GtkWidget *item;
+} GtkWindowMenuKey;
+
+static void
+gtk_window_find_menu_key (GtkWidget *widget,
+                          gpointer   data)
+{
+  GtkWindowMenuKey *find = data;
+  GList *list;
+
+  if (find->item || !GTK_WIDGET_MAPPED (widget) || !GTK_WIDGET_IS_SENSITIVE (widget))
+    return;
+
+  if (GTK_IS_MENU_BAR (widget))
+    {
+      for (list = GTK_MENU_SHELL (widget)->children; list && !find->item; list = list->next)
+        {
+          GtkWidget *item = list->data;
+
+          if (GTK_IS_MENU_ITEM (item) &&
+              GTK_WIDGET_VISIBLE (item) && GTK_WIDGET_IS_SENSITIVE (item) &&
+              _gtk_menu_item_get_mnemonic (GTK_MENU_ITEM (item)) == find->keyval)
+            find->item = item;
+        }
+    }
+  else if (GTK_IS_CONTAINER (widget))
+    gtk_container_foreach (GTK_CONTAINER (widget), gtk_window_find_menu_key, find);
+}
+
+GtkWidget*
+_gtk_window_menu_bar_item_for_key (GtkWindow *window,
+                                   guint      keyval)
+{
+  GtkWindowMenuKey find;
+
+  g_return_val_if_fail (GTK_IS_WINDOW (window), NULL);
+
+  find.keyval = gdk_keyval_to_lower (keyval);
+  find.item = NULL;
+  if (find.keyval != GDK_VoidSymbol)
+    gtk_container_foreach (GTK_CONTAINER (window), gtk_window_find_menu_key, &find);
+
+  return find.item;
+}
+
 static gint
 gtk_window_key_press_event (GtkWidget   *widget,
                             GdkEventKey *event)
@@ -1397,6 +1450,19 @@ gtk_window_key_press_event (GtkWidget   *widget,
 
   if (!handled)
     handled = gtk_accel_groups_activate (GTK_OBJECT (window), event->keyval, event->state);
+
+  /* Alt and the underlined letter of an item in a menu bar */
+  if (!handled &&
+      (event->state & gtk_accelerator_get_default_mod_mask ()) == GDK_MOD1_MASK)
+    {
+      GtkWidget *item = _gtk_window_menu_bar_item_for_key (window, event->keyval);
+
+      if (item)
+        {
+          gtk_signal_emit_by_name (GTK_OBJECT (item), "activate_item");
+          handled = TRUE;
+        }
+    }
 
   if (!handled)
     {

@@ -129,6 +129,13 @@ void       gtk_window_set_position             (GtkWindow           *window,
 gint       gtk_window_activate_focus           (GtkWindow           *window);
 gint       gtk_window_activate_default         (GtkWindow           *window);
 
+/* For the toolkit's own use: the item in one of the window's menu
+ * bars that Alt and this key would open, made with
+ * gtk_menu_item_new_with_mnemonic(), or NULL.
+ */
+GtkWidget* _gtk_window_menu_bar_item_for_key   (GtkWindow           *window,
+                                                guint                keyval);
+
 void       gtk_window_set_transient_for        (GtkWindow           *window,
                                                 GtkWindow           *parent);
 void       gtk_window_set_geometry_hints       (GtkWindow           *window,

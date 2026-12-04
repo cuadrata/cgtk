@@ -1126,7 +1126,8 @@ gtk_entry_real_key_press (GtkWidget   *widget,
               if ((key >= 'A') && (key <= 'Z'))
                 key -= 'A' - 'a';
 
-              if ((key >= 'a') && (key <= 'z') && alt_keys[key - 'a'])
+              if ((key >= 'a') && (key <= 'z') && alt_keys[key - 'a'] &&
+                  !_gtk_editable_key_is_accelerator (editable, event))
                 {
                   (* alt_keys[key - 'a']) (editable, event->time);
                   return_val = TRUE;

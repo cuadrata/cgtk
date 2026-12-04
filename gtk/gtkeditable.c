@@ -35,6 +35,7 @@
 #include "gtkmenuitem.h"
 #include "gtkselection.h"
 #include "gtksignal.h"
+#include "gtkwindow.h"
 
 enum {
   CHANGED,
@@ -1616,4 +1617,45 @@ gtk_editable_changed (GtkEditable *editable)
   g_return_if_fail (GTK_IS_EDITABLE (editable));
 
   gtk_signal_emit (GTK_OBJECT (editable), editable_signals[CHANGED]);
+}
+
+/* Alt with b, d or f moves and deletes by words in an entry and in a
+ * text. Alt with a letter is also how a menu bar's menus are opened,
+ * and File begins with one of those letters. The widget with the
+ * keyboard is asked first, so in a window whose keyboard was in an
+ * entry Alt with f never opened File. Where the window has an
+ * accelerator for the key, or its menu bar an item with that letter
+ * underlined, the entry leaves the key be and the window then finds
+ * it.
+ */
+gboolean
+_gtk_editable_key_is_accelerator (GtkEditable *editable,
+                                  GdkEventKey *event)
+{
+  GtkWidget *toplevel;
+  GSList *slist;
+
+  g_return_val_if_fail (editable != NULL, FALSE);
+  g_return_val_if_fail (event != NULL, FALSE);
+
+  toplevel = gtk_widget_get_toplevel (GTK_WIDGET (editable));
+  if (!gtk_accelerator_valid (event->keyval, event->state))
+    return FALSE;
+
+  for (slist = gtk_accel_groups_from_object (GTK_OBJECT (toplevel)); slist; slist = slist->next)
+    {
+      GtkAccelEntry *entry = gtk_accel_group_get_entry (slist->data, event->keyval, event->state);
+
+      if (entry && entry->signal_id &&
+          (!GTK_IS_WIDGET (entry->object) || GTK_WIDGET_IS_SENSITIVE (entry->object)))
+        return TRUE;
+    }
+
+  /* or a letter of its menu bar */
+  if (GTK_IS_WINDOW (toplevel) &&
+      (event->state & gtk_accelerator_get_default_mod_mask ()) == GDK_MOD1_MASK &&
+      _gtk_window_menu_bar_item_for_key (GTK_WINDOW (toplevel), event->keyval))
+    return TRUE;
+
+  return FALSE;
 }

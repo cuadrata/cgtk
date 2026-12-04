@@ -85,6 +85,14 @@ struct _GtkMenuItemClass
 GtkType    gtk_menu_item_get_type         (void);
 GtkWidget* gtk_menu_item_new              (void);
 GtkWidget* gtk_menu_item_new_with_label   (const gchar         *label);
+/* An item whose label has an underscore before the letter that
+ * chooses it from the keyboard: the letter is drawn underlined, and
+ * the item answers to it with nothing more to be done. In a menu bar
+ * that is Alt and the letter, from anywhere in the bar's window; in a
+ * menu it is the letter alone, while the menu is up. Two underscores
+ * are one in the label. As in GTK+ 2.
+ */
+GtkWidget* gtk_menu_item_new_with_mnemonic (const gchar        *label);
 void       gtk_menu_item_set_submenu      (GtkMenuItem         *menu_item,
                                            GtkWidget           *submenu);
 void       gtk_menu_item_remove_submenu   (GtkMenuItem         *menu_item);
@@ -97,6 +105,15 @@ void       gtk_menu_item_select           (GtkMenuItem         *menu_item);
 void       gtk_menu_item_deselect         (GtkMenuItem         *menu_item);
 void       gtk_menu_item_activate         (GtkMenuItem         *menu_item);
 void       gtk_menu_item_right_justify    (GtkMenuItem         *menu_item);
+
+/* For the toolkit's own use: the label of an item that has one is
+ * set from text with an underscore in it, and the key of the letter
+ * after the underscore is the item's from then on; and that key, or
+ * GDK_VoidSymbol for an item that has none.
+ */
+void       _gtk_menu_item_set_mnemonic    (GtkMenuItem         *menu_item,
+                                           const gchar         *label);
+guint      _gtk_menu_item_get_mnemonic    (GtkMenuItem         *menu_item);
 
 
 #ifdef __cplusplus

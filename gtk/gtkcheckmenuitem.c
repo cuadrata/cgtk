@@ -135,6 +135,19 @@ gtk_check_menu_item_new_with_label (const gchar *label)
   return check_menu_item;
 }
 
+GtkWidget*
+gtk_check_menu_item_new_with_mnemonic (const gchar *label)
+{
+  GtkWidget *check_menu_item;
+
+  g_return_val_if_fail (label != NULL, NULL);
+
+  check_menu_item = gtk_check_menu_item_new_with_label ("");
+  _gtk_menu_item_set_mnemonic (GTK_MENU_ITEM (check_menu_item), label);
+
+  return check_menu_item;
+}
+
 void
 gtk_check_menu_item_set_active (GtkCheckMenuItem *check_menu_item,
                                 gboolean          is_active)

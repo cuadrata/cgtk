@@ -24,6 +24,7 @@
  */
 
 #include <string.h>
+#include "gdk/gdkkeysyms.h"
 #include "gtkaccellabel.h"
 #include "gtkmain.h"
 #include "gtkmenu.h"
@@ -44,6 +45,8 @@ enum {
 
 
 static void gtk_menu_item_class_init     (GtkMenuItemClass *klass);
+static void gtk_menu_item_parent_set     (GtkWidget        *widget,
+                                          GtkWidget        *previous_parent);
 static void gtk_menu_item_init           (GtkMenuItem      *menu_item);
 static void gtk_menu_item_destroy        (GtkObject        *object);
 static void gtk_menu_item_size_request   (GtkWidget        *widget,
@@ -146,6 +149,7 @@ gtk_menu_item_class_init (GtkMenuItemClass *klass)
   widget_class->expose_event = gtk_menu_item_expose;
   widget_class->show_all = gtk_menu_item_show_all;
   widget_class->hide_all = gtk_menu_item_hide_all;
+  widget_class->parent_set = gtk_menu_item_parent_set;
 
   container_class->forall = gtk_menu_item_forall;
 
@@ -228,6 +232,107 @@ gtk_menu_item_detacher (GtkWidget     *widget,
   g_return_if_fail (menu_item->submenu == (GtkWidget*) menu);
 
   menu_item->submenu = NULL;
+}
+
+/* The key of an item made with a mnemonic is kept on the object. An
+ * item in a menu answers to it through the accelerators GTK+ 1.2 has
+ * always had for underlined letters, which gtk_menu_item_parent_set()
+ * sees to as the item comes and goes. An item in a menu bar is found
+ * by the bar's window when the key comes with Alt.
+ */
+static const gchar *mnemonic_key = "gtk-menu-item-mnemonic";
+
+GtkWidget*
+gtk_menu_item_new_with_mnemonic (const gchar *label)
+{
+  GtkWidget *menu_item;
+
+  g_return_val_if_fail (label != NULL, NULL);
+
+  menu_item = gtk_menu_item_new_with_label ("");
+  _gtk_menu_item_set_mnemonic (GTK_MENU_ITEM (menu_item), label);
+
+  return menu_item;
+}
+
+guint
+_gtk_menu_item_get_mnemonic (GtkMenuItem *menu_item)
+{
+  guint key;
+
+  g_return_val_if_fail (GTK_IS_MENU_ITEM (menu_item), GDK_VoidSymbol);
+
+  key = GPOINTER_TO_UINT (gtk_object_get_data (GTK_OBJECT (menu_item), mnemonic_key));
+
+  return key ? key : GDK_VoidSymbol;
+}
+
+/* The key is put among, or taken from, the letters of the menu the
+ * item is in. They are locked, so that a key pressed over an item
+ * does not change them as it may an accelerator, and so one has to
+ * be unlocked to be taken away. Of two items in a menu with the same
+ * letter the first has it, and the letter is not the second's to take
+ * away.
+ */
+static void
+gtk_menu_item_mnemonic_in_menu (GtkMenuItem *menu_item,
+                                GtkWidget   *menu,
+                                gboolean     in)
+{
+  guint key = _gtk_menu_item_get_mnemonic (menu_item);
+  GtkAccelGroup *group;
+
+  if (key == GDK_VoidSymbol || !menu || !GTK_IS_MENU (menu))
+    return;
+
+  if (in)
+    gtk_widget_add_accelerator (GTK_WIDGET (menu_item), "activate_item",
+                                gtk_menu_ensure_uline_accel_group (GTK_MENU (menu)),
+                                key, 0, GTK_ACCEL_LOCKED);
+  else if (!GTK_OBJECT_DESTROYED (menu_item) && !GTK_OBJECT_DESTROYED (menu))
+    {
+      GtkAccelEntry *entry;
+
+      group = gtk_menu_get_uline_accel_group (GTK_MENU (menu));
+      entry = group ? gtk_accel_group_get_entry (group, key, 0) : NULL;
+      if (entry && entry->object == GTK_OBJECT (menu_item))
+        {
+          gtk_accel_group_unlock_entry (group, key, 0);
+          gtk_widget_remove_accelerator (GTK_WIDGET (menu_item), group, key, 0);
+        }
+    }
+}
+
+void
+_gtk_menu_item_set_mnemonic (GtkMenuItem *menu_item,
+                             const gchar *label)
+{
+  GtkWidget *child;
+  guint key;
+
+  g_return_if_fail (GTK_IS_MENU_ITEM (menu_item));
+  g_return_if_fail (label != NULL);
+
+  child = GTK_BIN (menu_item)->child;
+  if (!child || !GTK_IS_LABEL (child))
+    return;
+
+  gtk_menu_item_mnemonic_in_menu (menu_item, GTK_WIDGET (menu_item)->parent, FALSE);
+  key = gtk_label_parse_uline (GTK_LABEL (child), label);
+  gtk_object_set_data (GTK_OBJECT (menu_item), mnemonic_key,
+                       key != GDK_VoidSymbol ? GUINT_TO_POINTER (key) : NULL);
+  gtk_menu_item_mnemonic_in_menu (menu_item, GTK_WIDGET (menu_item)->parent, TRUE);
+}
+
+static void
+gtk_menu_item_parent_set (GtkWidget *widget,
+                          GtkWidget *previous_parent)
+{
+  gtk_menu_item_mnemonic_in_menu (GTK_MENU_ITEM (widget), previous_parent, FALSE);
+  gtk_menu_item_mnemonic_in_menu (GTK_MENU_ITEM (widget), widget->parent, TRUE);
+
+  if (GTK_WIDGET_CLASS (parent_class)->parent_set)
+    (* GTK_WIDGET_CLASS (parent_class)->parent_set) (widget, previous_parent);
 }
 
 void
