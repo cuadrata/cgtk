@@ -1969,6 +1969,31 @@ create_saved_position (void)
  * GtkPixmap
  */
 
+/* A disc of 48 pixels across, blue, its last few pixels fading out:
+ * premultiplied RGBA. */
+static const guchar*
+rgba_test_picture (void)
+{
+  static guchar picture[48 * 48 * 4];
+  gint x, y;
+
+  for (y = 0; y < 48; y++)
+    for (x = 0; x < 48; x++)
+      {
+        gint dx = 2 * x - 47, dy = 2 * y - 47;
+        gint d = dx * dx + dy * dy;       /* 4 times the distance squared */
+        gint alpha = CLAMP ((2116 - d) * 255 / 672, 0, 255);
+        guchar *p = picture + (y * 48 + x) * 4;
+
+        p[0] = 40 * alpha / 255;
+        p[1] = 90 * alpha / 255;
+        p[2] = 200 * alpha / 255;
+        p[3] = alpha;
+      }
+
+  return picture;
+}
+
 static void
 create_pixmap (void)
 {
@@ -2012,6 +2037,21 @@ create_pixmap (void)
       gdk_pixmap_unref (mask);
 
       label = gtk_label_new ("Pixmap\ntest");
+      box3 = gtk_hbox_new (FALSE, 0);
+      gtk_container_set_border_width (GTK_CONTAINER (box3), 2);
+      gtk_container_add (GTK_CONTAINER (box3), pixmapwid);
+      gtk_container_add (GTK_CONTAINER (box3), label);
+      gtk_container_add (GTK_CONTAINER (button), box3);
+
+      /* A picture with alpha of its own, of 48 pixels shown at 24: its
+       * edge is soft over whatever the button is, and under the
+       * pointer too. */
+      button = gtk_button_new ();
+      gtk_box_pack_start (GTK_BOX (box2), button, FALSE, FALSE, 0);
+
+      pixmapwid = gtk_pixmap_new_from_rgba (rgba_test_picture (), 48, 48, 24, 24);
+
+      label = gtk_label_new ("RGBA\ntest");
       box3 = gtk_hbox_new (FALSE, 0);
       gtk_container_set_border_width (GTK_CONTAINER (box3), 2);
       gtk_container_add (GTK_CONTAINER (box3), pixmapwid);

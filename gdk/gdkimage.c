@@ -188,6 +188,124 @@ gdk_image_get (GdkWindow *window,
   return image;
 }
 
+/*
+ * What a drawable holds, as pixels with alpha: see gdk.h. Every pixel
+ * of the drawable's own, scale of them to each of the toolkit's either
+ * way. What lies outside the drawable is clear.
+ */
+guchar*
+gdk_drawable_get_rgba_scaled (GdkDrawable *drawable,
+                              gint         x,
+                              gint         y,
+                              gint         width,
+                              gint         height,
+                              gint        *scale)
+{
+  GdkWindowPrivate *private;
+  GdkFramebuffer *fb;
+  GdkImage *image;
+  guchar *pixels, *p;
+  gint row, col, ox, oy, by;
+
+  g_return_val_if_fail (drawable != NULL, NULL);
+  g_return_val_if_fail (width > 0 && height > 0, NULL);
+  g_return_val_if_fail (scale != NULL, NULL);
+
+  *scale = 1;
+  private = (GdkWindowPrivate *) drawable;
+  if (private->destroyed || width > 32767 || height > 32767)
+    return NULL;
+
+  if (private->window_type == GDK_WINDOW_ROOT ||
+      private->window_type == GDK_WINDOW_FOREIGN)
+    {
+      /* The screen, as the backend reads it: at the toolkit's pixels. */
+      image = gdk_image_get (drawable, x, y, width, height);
+      if (!image)
+        return NULL;
+      pixels = p = g_malloc ((gsize) width * height * 4);
+      for (row = 0; row < height; row++)
+        for (col = 0; col < width; col++, p += 4)
+          {
+            guint32 pixel = gdk_image_get_pixel (image, col, row);
+
+            p[0] = pixel >> 16 & 0xff;
+            p[1] = pixel >> 8 & 0xff;
+            p[2] = pixel & 0xff;
+            p[3] = 255;
+          }
+      gdk_image_destroy (image);
+      return pixels;
+    }
+
+  fb = _gdk_drawable_fb (drawable);
+  if (!fb || (gsize) width * fb->scale > 32767 || (gsize) height * fb->scale > 32767 ||
+      (gsize) width * height * fb->scale * fb->scale > 64 * 1024 * 1024)
+    return NULL;
+  _gdk_window_native (private, &ox, &oy);
+
+  by = fb->scale;
+  pixels = g_malloc0 ((gsize) width * by * height * by * 4);
+  for (row = 0; row < height * by; row++)
+    {
+      gint sy = (y + oy) * by + row;
+
+      if (y + row / by < 0 || y + row / by >= private->height || sy < 0 || sy >= fb->height)
+        continue;
+      p = pixels + (gsize) row * width * by * 4;
+      for (col = 0; col < width * by; col++, p += 4)
+        {
+          gint sx = (x + ox) * by + col;
+          guint32 pixel;
+
+          if (x + col / by < 0 || x + col / by >= private->width || sx < 0 || sx >= fb->width)
+            continue;
+          pixel = fb->pixels[(gsize) sy * fb->stride + sx];
+          if (fb->depth == 1)
+            {
+              /* a bitmap: what is set is opaque, and black */
+              p[3] = pixel & 1 ? 255 : 0;
+            }
+          else
+            {
+              p[0] = pixel >> 16 & 0xff;
+              p[1] = pixel >> 8 & 0xff;
+              p[2] = pixel & 0xff;
+              p[3] = 255;
+            }
+        }
+    }
+  *scale = by;
+
+  return pixels;
+}
+
+/* The same at the toolkit's pixels, each the mean of the drawable's
+ * own that make it up.
+ */
+guchar*
+gdk_drawable_get_rgba (GdkDrawable *drawable,
+                       gint         x,
+                       gint         y,
+                       gint         width,
+                       gint         height)
+{
+  guchar *pixels, *resized;
+  gint scale;
+
+  g_return_val_if_fail (drawable != NULL, NULL);
+  g_return_val_if_fail (width > 0 && height > 0, NULL);
+
+  pixels = gdk_drawable_get_rgba_scaled (drawable, x, y, width, height, &scale);
+  if (!pixels || scale == 1)
+    return pixels;
+
+  resized = gdk_rgba_resize (pixels, width * scale, height * scale, width, height);
+  g_free (pixels);
+
+  return resized;
+}
+
 guint32
 gdk_image_get_pixel (GdkImage *image,
                      gint x,

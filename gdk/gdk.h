@@ -625,6 +625,20 @@ GdkPixmap* gdk_pixmap_create_from_svg_d (GdkWindow   *window,
                                          gssize       length,
                                          gint         width,
                                          gint         height);
+/* And of pixels the program has already: width by height of
+ * premultiplied RGBA, as gdk_png_load(), gdk_svg_render() and
+ * gdk_rgba_resize() give them, which stay the caller's. The pixmap is
+ * the picture laid over the transparent colour, white if none is
+ * given; the mask, if one is asked for, is the pixels that are at
+ * least half opaque. This is what the PNG and SVG calls above make
+ * their pixmaps with.
+ */
+GdkPixmap* gdk_pixmap_create_from_rgba  (GdkWindow    *window,
+                                         GdkBitmap   **mask,
+                                         GdkColor     *transparent_color,
+                                         const guchar *pixels,
+                                         gint          width,
+                                         gint          height);
 GdkPixmap* gdk_pixmap_colormap_create_from_xpm (
                                          GdkWindow   *window,
                                          GdkColormap *colormap,
@@ -689,6 +703,69 @@ guchar*    gdk_png_load_from_data_straight (const guchar  *data,
                                             gint          *width,
                                             gint          *height,
                                             GError       **error);
+
+/* Pixels written as a PNG file: width by height of them, as the
+ * calls above give them. The file has eight bits a channel, and an
+ * alpha channel only if some pixel is not opaque. Read again it gives
+ * the pixels that were written, to the bit.
+ *
+ * gdk_png_save() writes the whole file or leaves what was there, and
+ * is FALSE with the error set if it cannot: a G_FILE_ERROR for the
+ * file, a GDK_PNG_ERROR for a picture too large to be one.
+ * gdk_png_save_to_data() gives the file's bytes instead, to be freed
+ * with g_free(), for a program that hands a picture to something
+ * other than a file: the clipboard, as image/png, or a socket.
+ */
+gboolean   gdk_png_save           (const gchar   *filename,
+                                   const guchar  *pixels,
+                                   gint           width,
+                                   gint           height,
+                                   GError       **error);
+guchar*    gdk_png_save_to_data   (const guchar  *pixels,
+                                   gint           width,
+                                   gint           height,
+                                   gsize         *length,
+                                   GError       **error);
+
+/* The same of pixels with straight alpha, which go into the file as
+ * they are.
+ */
+gboolean   gdk_png_save_straight         (const gchar   *filename,
+                                          const guchar  *pixels,
+                                          gint           width,
+                                          gint           height,
+                                          GError       **error);
+guchar*    gdk_png_save_to_data_straight (const guchar  *pixels,
+                                          gint           width,
+                                          gint           height,
+                                          gsize         *length,
+                                          GError       **error);
+
+/* A picture at another size. pixels is width by height of
+ * premultiplied RGBA, as gdk_png_load() and gdk_svg_render() give
+ * them; what is returned is new_width by new_height of the same, to
+ * be freed with g_free(), or NULL if either size is larger than a
+ * picture may be (32767 either way, 64 million pixels in all).
+ *
+ * Each new pixel is the mean of what it covers of the old picture,
+ * every old pixel counted by how much of it is covered. Made smaller,
+ * at any ratio, nothing of the picture is passed over. Made larger by
+ * a whole number, each pixel is so many pixels; by anything else, the
+ * pixels keep their shape and are blended only along their edges.
+ * There is no other way to choose: this one is right for making a
+ * picture smaller, which is what is nearly always wanted, and honest
+ * about making it larger.
+ *
+ * The sizes are in pixels and know nothing of the screen. A picture
+ * to be drawn sharp on a window of scale 2 is asked for at twice the
+ * size it will be shown at, and drawn with that scale by
+ * gdk_draw_rgba_image_scaled().
+ */
+guchar*    gdk_rgba_resize        (const guchar  *pixels,
+                                   gint           width,
+                                   gint           height,
+                                   gint           new_width,
+                                   gint           new_height);
 
 /* SVG files, drawn by the toolkit's own renderer, which was NanoSVG.
  * A file is read once into a GdkSvg and drawn from it at any size,
@@ -771,6 +848,33 @@ guint32    gdk_image_get_pixel (GdkImage     *image,
                                 gint          x,
                                 gint          y);
 void       gdk_image_destroy   (GdkImage     *image);
+
+/* What a window or a pixmap holds, in the pixels gdk_png_save() and
+ * the rest take: width by height of RGBA from x, y, to be freed with
+ * g_free(). Every pixel is opaque; what was asked for beyond the
+ * drawable's edges is clear, and so, of a bitmap, is what is not set,
+ * what is set being black. For a window it is what the window shows,
+ * its child windows with it. NULL if the drawable is gone.
+ *
+ * gdk_drawable_get_rgba() gives the toolkit's pixels: on a drawable
+ * of scale 2 each is the mean of the four it is drawn as, so what was
+ * drawn fine is not thinned by taking one in four.
+ * gdk_drawable_get_rgba_scaled() gives the drawable's own pixels,
+ * *scale of them to each of the toolkit's both ways, and says what
+ * that scale is: for a picture of the window as sharp as the screen
+ * shows it.
+ */
+guchar*    gdk_drawable_get_rgba        (GdkDrawable *drawable,
+                                         gint         x,
+                                         gint         y,
+                                         gint         width,
+                                         gint         height);
+guchar*    gdk_drawable_get_rgba_scaled (GdkDrawable *drawable,
+                                         gint         x,
+                                         gint         y,
+                                         gint         width,
+                                         gint         height,
+                                         gint        *scale);
 
 
 /* Color

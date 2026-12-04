@@ -593,19 +593,19 @@ _gdk_pixmap_create_from_xpm (GdkWindow  *window,
 }
 
 
-/* A pixmap of pixels with alpha, premultiplied, which it frees: the
- * picture laid over the transparent colour, white if none is given,
- * and for the mask, if one is asked for, the pixels that are at least
- * half opaque. Over the colour it will be shown on its edges are
- * smooth; elsewhere the mask cuts it out.
+/* A pixmap of pixels with alpha, premultiplied: the picture laid over
+ * the transparent colour, white if none is given, and for the mask,
+ * if one is asked for, the pixels that are at least half opaque. Over
+ * the colour it will be shown on its edges are smooth; elsewhere the
+ * mask cuts it out.
  */
 GdkPixmap*
-_gdk_pixmap_of_rgba (GdkWindow  *window,
-                     GdkBitmap **mask,
-                     GdkColor   *transparent_color,
-                     guchar     *pixels,
-                     gint        width,
-                     gint        height)
+gdk_pixmap_create_from_rgba (GdkWindow    *window,
+                             GdkBitmap   **mask,
+                             GdkColor     *transparent_color,
+                             const guchar *pixels,
+                             gint          width,
+                             gint          height)
 {
   GdkColormap *colormap;
   GdkPixmap *pixmap;
@@ -613,17 +613,14 @@ _gdk_pixmap_of_rgba (GdkWindow  *window,
   GdkGC *gc;
   gint x, y, from;
 
-  if (!pixels)
-    return NULL;
+  g_return_val_if_fail (pixels != NULL, NULL);
+  g_return_val_if_fail (width > 0 && height > 0, NULL);
 
   colormap = window ? gdk_window_get_colormap (window) : gdk_colormap_get_system ();
   pixmap = gdk_pixmap_new_flat (window, width, height,
                                 (window ? gdk_window_get_visual (window) : gdk_visual_get_system ())->depth);
   if (!pixmap)
-    {
-      g_free (pixels);
-      return NULL;
-    }
+    return NULL;
   if (!transparent_color)
     {
       gdk_color_white (colormap, &white);
@@ -633,7 +630,7 @@ _gdk_pixmap_of_rgba (GdkWindow  *window,
   gc = gdk_gc_new (pixmap);
   gdk_gc_set_foreground (gc, transparent_color);
   gdk_draw_rectangle (pixmap, gc, TRUE, 0, 0, -1, -1);
-  gdk_draw_rgba_image_scaled (pixmap, gc, 0, 0, width, height, 1, pixels, width * 4);
+  gdk_draw_rgba_image_scaled (pixmap, gc, 0, 0, width, height, 1, (guchar *) pixels, width * 4);
   gdk_gc_destroy (gc);
 
   if (mask)
@@ -659,6 +656,27 @@ _gdk_pixmap_of_rgba (GdkWindow  *window,
             }
       gdk_gc_destroy (gc);
     }
+
+  return pixmap;
+}
+
+/* The same of pixels that were made for it, which it frees; NULL of
+ * none.
+ */
+GdkPixmap*
+_gdk_pixmap_of_rgba (GdkWindow  *window,
+                     GdkBitmap **mask,
+                     GdkColor   *transparent_color,
+                     guchar     *pixels,
+                     gint        width,
+                     gint        height)
+{
+  GdkPixmap *pixmap;
+
+  if (!pixels)
+    return NULL;
+
+  pixmap = gdk_pixmap_create_from_rgba (window, mask, transparent_color, pixels, width, height);
   g_free (pixels);
 
   return pixmap;

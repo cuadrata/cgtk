@@ -55,6 +55,20 @@ struct _GtkPixmap
 
   GdkPixmap *pixmap_insensitive;
   guint build_insensitive : 1;
+
+  /* For gtk_pixmap_set_rgba(): the picture as it was given, the size
+   * it is shown at, and what is drawn, which is the picture at that
+   * size for the scale of the window it is on, as it is and as it is
+   * when insensitive, made when first wanted.
+   */
+  guchar *rgba;
+  gint rgba_width;
+  gint rgba_height;
+  gint shown_width;
+  gint shown_height;
+  guchar *rgba_shown;
+  guchar *rgba_insensitive;
+  gint rgba_scale;
 };
 
 struct _GtkPixmapClass
@@ -75,6 +89,40 @@ void       gtk_pixmap_get        (GtkPixmap  *pixmap,
 
 void       gtk_pixmap_set_build_insensitive (GtkPixmap *pixmap,
                                              guint build);
+
+/* A picture with transparency of its own, in place of a pixmap and a
+ * mask: width by height of premultiplied RGBA, as gdk_png_load() and
+ * gdk_svg_render() give them, of which the widget keeps a copy.
+ *
+ * A pixmap is cut out by a mask of one bit, and its edges are smooth
+ * only over the one colour it was made for. This is laid over
+ * whatever is behind it each time it is drawn, so its edges are
+ * right on a button that changes colour under the pointer and on a
+ * theme's gradient alike.
+ *
+ * It is shown shown_width by shown_height of the toolkit's pixels, or
+ * at its own size if either is 0 or less, and is made that size, for
+ * the scale of the window it is on, by gdk_rgba_resize(). So a picture
+ * larger than it is shown is sharp where the scale is 2: one of 48
+ * pixels shown at 24 is drawn pixel for pixel there, and made half
+ * its size where the scale is 1. Insensitive, it is drawn grey and
+ * faint, unless gtk_pixmap_set_build_insensitive() says not to.
+ *
+ * gtk_pixmap_get() gives NULL for a widget that shows one.
+ * gtk_pixmap_set() puts a pixmap in its place, and NULL pixels here
+ * take it away.
+ */
+GtkWidget* gtk_pixmap_new_from_rgba (const guchar *pixels,
+                                     gint          width,
+                                     gint          height,
+                                     gint          shown_width,
+                                     gint          shown_height);
+void       gtk_pixmap_set_rgba      (GtkPixmap    *pixmap,
+                                     const guchar *pixels,
+                                     gint          width,
+                                     gint          height,
+                                     gint          shown_width,
+                                     gint          shown_height);
 
 
 #ifdef __cplusplus

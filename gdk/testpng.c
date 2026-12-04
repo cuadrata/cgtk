@@ -265,6 +265,76 @@ main (void)
   CHECK (!pixels && error && error->domain == G_FILE_ERROR && error->code == G_FILE_ERROR_NOENT);
   g_clear_error (&error);
 
+  /* written and read again, the pixels are the ones that were written */
+  {
+    guchar every[256 * 256 * 4], opaque[4 * 4], *data, *back;
+    gsize length = 0;
+    gint a, c;
+
+    data = gdk_png_save_to_data (rgba_pixels, 3, 2, &length, &error);
+    CHECK (data && !error && length > 8 && memcmp (data, rgba_png, 8) == 0);
+    CHECK (data && data[25] == 6);                /* colours with alpha */
+    back = data ? gdk_png_load_from_data (data, length, &width, &height, &error) : NULL;
+    CHECK (back && !error && width == 3 && height == 2 &&
+           memcmp (back, rgba_pixels, sizeof rgba_pixels) == 0);
+    g_free (back);
+    g_free (data);
+
+    /* straight alpha goes in as it is, the colour of a clear pixel too */
+    data = gdk_png_save_to_data_straight (rgba_straight, 3, 2, &length, &error);
+    back = data ? gdk_png_load_from_data_straight (data, length, &width, &height, &error) : NULL;
+    CHECK (back && !error && width == 3 && height == 2 &&
+           memcmp (back, rgba_straight, sizeof rgba_straight) == 0);
+    g_free (back);
+    g_free (data);
+
+    /* every alpha there is, with every colour it can have */
+    memset (every, 0, sizeof every);
+    for (a = 0; a < 256; a++)
+      for (c = 0; c <= a; c++)
+        {
+          guchar *pixel = every + (a * 256 + c) * 4;
+
+          pixel[0] = c, pixel[1] = a - c, pixel[2] = (c * 7) % (a + 1), pixel[3] = a;
+        }
+    data = gdk_png_save_to_data (every, 256, 256, &length, &error);
+    back = data ? gdk_png_load_from_data (data, length, &width, &height, &error) : NULL;
+    CHECK (back && !error && width == 256 && height == 256 &&
+           memcmp (back, every, sizeof every) == 0);
+    g_free (back);
+    g_free (data);
+
+    /* a picture with nothing clear in it has no alpha channel */
+    for (i = 0; i < sizeof opaque; i++)
+      opaque[i] = i % 4 == 3 ? 255 : i * 9;
+    data = gdk_png_save_to_data (opaque, 2, 2, &length, &error);
+    CHECK (data && !error && data[25] == 2);      /* colours alone */
+    back = data ? gdk_png_load_from_data (data, length, &width, &height, &error) : NULL;
+    CHECK (back && width == 2 && height == 2 && memcmp (back, opaque, sizeof opaque) == 0);
+    g_free (back);
+    g_free (data);
+
+    /* into a file, and into none */
+    CHECK (gdk_png_save (file, rgba_pixels, 3, 2, &error) && !error);
+    back = gdk_png_load (file, &width, &height, &error);
+    CHECK (back && !error && width == 3 && height == 2 &&
+           memcmp (back, rgba_pixels, sizeof rgba_pixels) == 0);
+    g_free (back);
+    CHECK (gdk_png_save_straight (file, rgba_straight, 3, 2, &error) && !error);
+    back = gdk_png_load_straight (file, &width, &height, &error);
+    CHECK (back && !error && memcmp (back, rgba_straight, sizeof rgba_straight) == 0);
+    g_free (back);
+    unlink (file);
+    CHECK (!gdk_png_save ("testpng.none/testpng.tmp", rgba_pixels, 3, 2, &error) &&
+           error && error->domain == G_FILE_ERROR);
+    g_clear_error (&error);
+
+    /* and what is too large to be a picture is not written */
+    data = gdk_png_save_to_data (rgba_pixels, 32768, 1, &length, &error);
+    CHECK (!data && error && error->domain == GDK_PNG_ERROR && error->code == GDK_PNG_ERROR_TOO_LARGE);
+    g_clear_error (&error);
+  }
+
   if (failed)
     printf ("%d failed\n", failed);
 

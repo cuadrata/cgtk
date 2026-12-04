@@ -69,6 +69,7 @@ gdk_c_sources = \
         gdkpixmap.c     \
         gdkicon.c       \
         gdkpng.c        \
+        gdkrgba.c       \
         gdksvg.c        \
         nanosvg.h       \
         nanosvgrast.h   \
@@ -161,7 +162,7 @@ EXTRA_DIST = $(gdk_x11_c_sources) $(gdk_wayland_c_sources) $(gdk_x11_h_sources) 
 # Programs that check themselves, built and run by "make check". They
 # need no display and no fonts.
 #
-check_PROGRAMS = testftname testftfont testpng testsvg
+check_PROGRAMS = testftname testftfont testpng testrgba testsvg
 TESTS = $(check_PROGRAMS)
 LDADDS = \
         @x_ldflags@     \
@@ -177,6 +178,9 @@ testftfont_LDADD = libgdk-1.4.la $(LDADDS)
 
 testpng_SOURCES = testpng.c
 testpng_LDADD = libgdk-1.4.la $(LDADDS)
+
+testrgba_SOURCES = testrgba.c
+testrgba_LDADD = libgdk-1.4.la $(LDADDS)
 
 testsvg_SOURCES = testsvg.c
 testsvg_LDADD = libgdk-1.4.la $(LDADDS)
