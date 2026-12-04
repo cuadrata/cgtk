@@ -1554,6 +1554,13 @@ gtk_menu_position (GtkMenu *menu)
 
   if (menu->position_func)
     (* menu->position_func) (menu, &x, &y, menu->position_func_data);
+  else if (!gdk_can_place_toplevels ())
+    {
+      /* The pointer is in the program's window's coordinates, not the
+       * screen's, and the window system keeps the menu on screen. */
+      x -= 2;
+      y -= 2;
+    }
   else
     {
       gint screen_width;

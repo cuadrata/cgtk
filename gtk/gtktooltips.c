@@ -513,7 +513,18 @@ gtk_tooltips_draw_tips (GtkTooltips * tooltips)
   else if (x < 0)
     x = 0;
 
-  if ((y + h + widget->allocation.height + 4) > scr_h)
+  /* Where the window system places the program's windows, y is in the
+   * window's coordinates and says nothing of the screen; it keeps the
+   * tip on screen, and the tip goes above a widget on a panel along the
+   * bottom, and below it anywhere else. */
+  if (!gdk_can_place_toplevels ())
+    {
+      if (gdk_window_get_panel (gdk_window_get_toplevel (widget->window)) == GDK_PANEL_BOTTOM)
+        y = y - h - 4;
+      else
+        y = y + widget->allocation.height + 4;
+    }
+  else if ((y + h + widget->allocation.height + 4) > scr_h)
     y = y - h - 4;
   else
     y = y + widget->allocation.height + 4;

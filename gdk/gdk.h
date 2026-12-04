@@ -529,6 +529,8 @@ void          gdk_window_set_skip_taskbar_hint (GdkWindow *window,
  */
 gboolean      gdk_window_set_panel       (GdkWindow       *window,
                                           GdkPanelEdge     edge);
+/* The edge a toplevel is a panel along; GDK_PANEL_NONE if it is not one. */
+GdkPanelEdge  gdk_window_get_panel       (GdkWindow       *window);
 /*
  * The monitor a panel is along the edge of; -1, the default, for the
  * one the window system chooses. On a monitor that goes, a panel gets

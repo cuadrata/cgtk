@@ -797,6 +797,31 @@ gtk_menu_item_position_menu (GtkMenu  *menu,
       return;
     }
 
+  /* Where the window system places the program's windows, the origin
+   * is relative to the program's window, not the screen, and may be
+   * above or left of it, as a menu over a panel at the bottom is. The
+   * screen's size says nothing there: the submenu goes beside its item
+   * and the window system keeps it on screen. */
+  if (!gdk_can_place_toplevels ())
+    {
+      if (menu_item->submenu_placement == GTK_TOP_BOTTOM)
+        ty += GTK_WIDGET (menu_item)->allocation.height;
+      else
+        {
+          parent_menu_item = GTK_MENU (GTK_WIDGET (menu_item)->parent)->parent_menu_item;
+          menu_item->submenu_direction = parent_menu_item ?
+            GTK_MENU_ITEM (parent_menu_item)->submenu_direction : GTK_DIRECTION_RIGHT;
+          if (menu_item->submenu_direction == GTK_DIRECTION_LEFT)
+            tx -= twidth;
+          else
+            tx += GTK_WIDGET (menu_item)->allocation.width - 5;
+          ty += GTK_WIDGET (menu_item)->allocation.height / 4;
+        }
+      *x = tx;
+      *y = ty;
+      return;
+    }
+
   switch (menu_item->submenu_placement)
     {
     case GTK_TOP_BOTTOM:

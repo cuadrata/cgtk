@@ -620,7 +620,18 @@ gdk_window_set_panel (GdkWindow *window, GdkPanelEdge edge)
 
   if (((GdkWindowPrivate *) window)->window_type != GDK_WINDOW_TOPLEVEL)
     return FALSE;
-  return _gdk_backend->window_set_panel (window, edge);
+  if (!_gdk_backend->window_set_panel (window, edge))
+    return FALSE;
+  gdk_drawable_set_data (window, "gdk-panel-edge", GINT_TO_POINTER (edge), NULL);
+  return TRUE;
+}
+
+GdkPanelEdge
+gdk_window_get_panel (GdkWindow *window)
+{
+  g_return_val_if_fail (window != NULL, GDK_PANEL_NONE);
+
+  return GPOINTER_TO_INT (g_dataset_get_data (window, "gdk-panel-edge"));
 }
 
 void
