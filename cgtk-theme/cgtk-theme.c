@@ -700,10 +700,12 @@ preview_toolbar (void)
   return handle_box;
 }
 
-/* Buttons, check and radio buttons, and fields, each also as disabled */
+/* Buttons, check and radio buttons, and fields, each also as disabled:
+ * the buttons in one column, the fields in another beside it */
 static GtkWidget *
 preview_controls (void)
 {
+  GtkWidget *columns = gtk_hbox_new (FALSE, 10);
   GtkWidget *vbox = gtk_vbox_new (FALSE, 6);
   GtkWidget *hbox, *widget, *menu;
   GList *strings = NULL;
@@ -744,6 +746,14 @@ preview_controls (void)
   gtk_box_pack_start (GTK_BOX (hbox), widget, FALSE, FALSE, 0);
   gtk_box_pack_start (GTK_BOX (vbox), hbox, FALSE, FALSE, 0);
 
+  hbox = gtk_hbox_new (FALSE, 6);
+  preview_default = gtk_button_new_with_label ("Default");
+  GTK_WIDGET_SET_FLAGS (preview_default, GTK_CAN_DEFAULT);
+  gtk_box_pack_start (GTK_BOX (hbox), preview_default, FALSE, FALSE, 0);
+  gtk_box_pack_start (GTK_BOX (vbox), hbox, FALSE, FALSE, 0);
+  gtk_box_pack_start (GTK_BOX (columns), vbox, FALSE, FALSE, 0);
+
+  vbox = gtk_vbox_new (FALSE, 6);
   widget = gtk_entry_new ();
   gtk_entry_set_text (GTK_ENTRY (widget), "Some text to select");
   gtk_editable_select_region (GTK_EDITABLE (widget), 5, 9);
@@ -774,14 +784,9 @@ preview_controls (void)
   gtk_combo_set_popdown_strings (GTK_COMBO (widget), strings);
   g_list_free (strings);
   gtk_box_pack_start (GTK_BOX (vbox), widget, FALSE, FALSE, 0);
+  gtk_box_pack_start (GTK_BOX (columns), vbox, TRUE, TRUE, 0);
 
-  hbox = gtk_hbox_new (FALSE, 6);
-  preview_default = gtk_button_new_with_label ("Default");
-  GTK_WIDGET_SET_FLAGS (preview_default, GTK_CAN_DEFAULT);
-  gtk_box_pack_start (GTK_BOX (hbox), preview_default, FALSE, FALSE, 0);
-  gtk_box_pack_start (GTK_BOX (vbox), hbox, FALSE, FALSE, 0);
-
-  return vbox;
+  return columns;
 }
 
 /* Two panes with the handle between: a sunken frame holding a tree, and
@@ -823,6 +828,8 @@ preview_panes (void)
   text[0] = "todo.txt";
   gtk_ctree_insert_node (GTK_CTREE (ctree), node, NULL, text, 4,
                          NULL, NULL, NULL, NULL, TRUE, FALSE);
+  /* as wide as its rows, so that the pane asks for room for them */
+  gtk_clist_set_column_auto_resize (GTK_CLIST (ctree), 0, TRUE);
   gtk_container_add (GTK_CONTAINER (frame), ctree);
   gtk_paned_pack1 (GTK_PANED (paned), frame, TRUE, TRUE);
 
@@ -928,7 +935,7 @@ preview_area (void)
 {
   GtkWidget *frame = gtk_frame_new ("Preview");
   GtkWidget *vbox = gtk_vbox_new (FALSE, 6);
-  GtkWidget *hbox, *column, *statusbar;
+  GtkWidget *hbox, *statusbar;
 
   gtk_container_set_border_width (GTK_CONTAINER (vbox), 8);
   gtk_container_add (GTK_CONTAINER (frame), vbox);
@@ -936,10 +943,11 @@ preview_area (void)
   gtk_box_pack_start (GTK_BOX (vbox), preview_menu_bar (), FALSE, FALSE, 0);
   gtk_box_pack_start (GTK_BOX (vbox), preview_toolbar (), FALSE, FALSE, 0);
 
+  /* the controls across, the panes beside the pages under them: wide
+   * rather than tall, for a screen 800 high with a panel on it */
+  gtk_box_pack_start (GTK_BOX (vbox), preview_controls (), FALSE, FALSE, 0);
   hbox = gtk_hbox_new (FALSE, 10);
-  column = preview_controls ();
-  gtk_box_pack_start (GTK_BOX (column), preview_panes (), TRUE, TRUE, 0);
-  gtk_box_pack_start (GTK_BOX (hbox), column, FALSE, FALSE, 0);
+  gtk_box_pack_start (GTK_BOX (hbox), preview_panes (), TRUE, TRUE, 0);
   gtk_box_pack_start (GTK_BOX (hbox), preview_pages (), TRUE, TRUE, 0);
   gtk_box_pack_start (GTK_BOX (vbox), hbox, TRUE, TRUE, 0);
 
@@ -1534,14 +1542,14 @@ list_style_set (GtkWidget *clist, GtkStyle *previous)
   gtk_widget_set_usize (clist, -1, height);
 }
 
-/* The list of themes, whether to use their dark versions, and the button
- * to delete one of your own */
+/* The list of themes, and beside it whether to use their dark versions
+ * and the button to delete one of your own */
 static GtkWidget *
 themes_pane (void)
 {
-  GtkWidget *vbox, *scrolled;
+  GtkWidget *hbox, *vbox, *scrolled;
 
-  vbox = gtk_vbox_new (FALSE, 4);
+  hbox = gtk_hbox_new (FALSE, 8);
   scrolled = gtk_scrolled_window_new (NULL, NULL);
   gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scrolled),
                                   GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
@@ -1558,8 +1566,9 @@ themes_pane (void)
                             GTK_SIGNAL_FUNC (list_style_set), NULL);
   list_style_set (theme_clist, NULL);
   gtk_container_add (GTK_CONTAINER (scrolled), theme_clist);
-  gtk_box_pack_start (GTK_BOX (vbox), scrolled, TRUE, TRUE, 0);
+  gtk_box_pack_start (GTK_BOX (hbox), scrolled, TRUE, TRUE, 0);
 
+  vbox = gtk_vbox_new (FALSE, 4);
   dark_check = gtk_check_button_new_with_label ("Dark");
   gtk_signal_connect (GTK_OBJECT (dark_check), "toggled",
                       GTK_SIGNAL_FUNC (dark_toggled), NULL);
@@ -1569,7 +1578,8 @@ themes_pane (void)
   gtk_signal_connect (GTK_OBJECT (delete_button), "clicked",
                       GTK_SIGNAL_FUNC (delete_clicked), NULL);
   gtk_box_pack_start (GTK_BOX (vbox), delete_button, FALSE, FALSE, 0);
-  return vbox;
+  gtk_box_pack_start (GTK_BOX (hbox), vbox, FALSE, FALSE, 0);
+  return hbox;
 }
 
 static void
