@@ -44,6 +44,7 @@
 #include "gtksignal.h"
 #include "gtktable.h"
 #include "gtktext.h"
+#include "gtktooltips.h"
 #include "gtkvbox.h"
 #include "gtkvscrollbar.h"
 #include "gtkwidget.h"
@@ -715,6 +716,19 @@ gtk_main_do_event (GdkEvent *event)
    * Drag events are also not redirected, since it isn't
    *  clear what the semantics of that would be.
    */
+
+  /* A widget that is not sensitive gets none of what follows, but
+   *  its tip is still shown: it is where a program says why the
+   *  widget is not to be used. Not under a grab that is another
+   *  window's, when the pointer is not that widget's to answer.
+   */
+  if ((event->type == GDK_ENTER_NOTIFY ||
+       event->type == GDK_LEAVE_NOTIFY ||
+       event->type == GDK_BUTTON_PRESS) &&
+      !GTK_WIDGET_IS_SENSITIVE (event_widget) &&
+      (!grabs || gtk_widget_is_ancestor (event_widget, grabs->data)))
+    _gtk_tooltips_insensitive_event (event_widget, event);
+
   switch (event->type)
     {
     case GDK_NOTHING:

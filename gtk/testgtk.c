@@ -2164,6 +2164,12 @@ create_tooltips (void)
                             "This is button 2. This is also a really long tooltip which probably won't fit on a single line and will therefore need to be wrapped. Hopefully the wrapping will work correctly.",
                             "ContextHelp/buttons/2_long");
 
+      button = gtk_button_new_with_label ("button3, not sensitive");
+      gtk_box_pack_start (GTK_BOX (box2), button, TRUE, TRUE, 0);
+      gtk_widget_set_sensitive (button, FALSE);
+
+      gtk_tooltips_set_tip (tooltips, button, "This button is not sensitive, and its tip says why.", NULL);
+
       toggle = gtk_toggle_button_new_with_label ("Override TipsQuery Label");
       gtk_box_pack_start (GTK_BOX (box2), toggle, TRUE, TRUE, 0);
 

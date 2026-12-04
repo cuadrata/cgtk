@@ -94,6 +94,13 @@ void             gtk_tooltips_set_colors   (GtkTooltips   *tooltips,
 GtkTooltipsData* gtk_tooltips_data_get     (GtkWidget     *widget);
 void             gtk_tooltips_force_window (GtkTooltips   *tooltips);
 
+/* For gtkmain.c: the pointer coming to a widget that is not
+ * sensitive, leaving it, or pressed on it, none of which the widget
+ * itself is told of. Its tip comes and goes all the same.
+ */
+void             _gtk_tooltips_insensitive_event (GtkWidget  *widget,
+                                                  GdkEvent   *event);
+
 
 
 #ifdef __cplusplus

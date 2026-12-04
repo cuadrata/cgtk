@@ -619,6 +619,22 @@ gtk_tooltips_event_handler (GtkWidget *widget,
   return FALSE;
 }
 
+/* A widget that is not sensitive is sent no events, so the handler
+ * above never hears that the pointer is over it. gtk_main_do_event()
+ * says so here instead, since that is the widget a tip most needs to
+ * be on: the one place a program can say why it is greyed.
+ */
+void
+_gtk_tooltips_insensitive_event (GtkWidget *widget,
+                                 GdkEvent  *event)
+{
+  g_return_if_fail (widget != NULL);
+  g_return_if_fail (event != NULL);
+
+  if (gtk_tooltips_data_get (widget))
+    gtk_tooltips_event_handler (widget, event);
+}
+
 static void
 gtk_tooltips_widget_unmap (GtkWidget *widget,
                            gpointer   data)
