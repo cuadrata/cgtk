@@ -57,6 +57,7 @@
 #include "gtkmenuitem.h"
 #include "gtkoptionmenu.h"
 #include "gtkclist.h"
+#include "gtkcombo.h"
 #include "gtkdialog.h"
 #include "gtkintl.h"
 
@@ -340,6 +341,11 @@ static void gtk_file_selection_abort         (GtkFileSelection      *fs);
 
 static void gtk_file_selection_update_history_menu (GtkFileSelection       *fs,
                                                     gchar                  *current_dir);
+static void file_sel_look_in_activate              (GtkWidget              *widget,
+                                                    GtkFileSelection       *fs);
+static void file_sel_look_in_left                  (GtkWindow              *window,
+                                                    GtkWidget              *focus,
+                                                    gpointer                data);
 
 static void gtk_file_selection_create_dir (GtkWidget *widget, gpointer data);
 static void gtk_file_selection_delete_file (GtkWidget *widget, gpointer data);
@@ -755,6 +761,82 @@ file_sel_entry_activate (GtkWidget        *entry,
     }
   else
     gtk_button_clicked (GTK_BUTTON (fs->ok_button));
+}
+
+/* The Look in field says where the selector is, in the words the
+ * selector has for it. */
+static void
+file_sel_look_in_show (GtkFileSelection *fs)
+{
+  FileSelData *data = FILE_SEL_DATA (fs);
+  GtkWidget *entry = GTK_COMBO (fs->history_pulldown)->entry;
+
+  if (data && data->current && strcmp (gtk_entry_get_text (GTK_ENTRY (entry)), data->current) != 0)
+    gtk_entry_set_text (GTK_ENTRY (entry), data->current);
+}
+
+/* Return in the Look in field, or a directory chosen from under its
+ * arrow: the selector goes to the directory named there, be it a
+ * whole path, one from the directory it is in, or one from ~. The
+ * name of a file takes it to where the file is and puts the file's
+ * name in the entry below. Anything else is left for the user to
+ * put right.
+ */
+static void
+file_sel_look_in_activate (GtkWidget        *widget,
+                           GtkFileSelection *fs)
+{
+  FileSelData *data = FILE_SEL_DATA (fs);
+  GtkWidget *entry = GTK_COMBO (fs->history_pulldown)->entry;
+  gchar *text, *full;
+  struct stat st;
+
+  if (!data)
+    return;
+
+  /* what is pasted often has a space or a line's end after it */
+  text = g_strstrip (g_strdup (gtk_entry_get_text (GTK_ENTRY (entry))));
+  if (!*text || (data->current && strcmp (text, data->current) == 0))
+    {
+      file_sel_look_in_show (fs);
+      g_free (text);
+      return;
+    }
+
+  full = g_strdup (cmpl_completion_fullname (text, fs->cmpl_state));
+  if (stat (full, &st) == 0 && S_ISDIR (st.st_mode))
+    {
+      file_sel_go (fs, text);
+      file_sel_look_in_show (fs);
+    }
+  else if (stat (full, &st) == 0)
+    {
+      gtk_file_selection_set_filename (fs, full);
+      file_sel_look_in_show (fs);
+    }
+  else
+    {
+      gdk_beep ();
+      gtk_editable_select_region (GTK_EDITABLE (entry), 0, -1);
+    }
+  g_free (full);
+  g_free (text);
+}
+
+/* What was typed there and not entered is not where the selector is:
+ * when the keyboard goes to another of its widgets the field says
+ * the directory again. Not when it goes to another window, from
+ * which the user may come back to go on typing.
+ */
+static void
+file_sel_look_in_left (GtkWindow *window,
+                       GtkWidget *focus,
+                       gpointer   data)
+{
+  GtkFileSelection *fs = GTK_FILE_SELECTION (window);
+
+  if (fs->history_pulldown && focus != GTK_COMBO (fs->history_pulldown)->entry)
+    file_sel_look_in_show (fs);
 }
 
 /* ---- the kinds of file ---- */
@@ -1277,7 +1359,18 @@ gtk_file_selection_init (GtkFileSelection *filesel)
   gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 0);
   gtk_widget_show (label);
 
-  filesel->history_pulldown = gtk_option_menu_new ();
+  /* A combo: the directory in a field that may be typed over, and
+   * under the arrow that directory and those above it. */
+  filesel->history_pulldown = gtk_combo_new ();
+  gtk_combo_disable_activate (GTK_COMBO (filesel->history_pulldown));
+  gtk_combo_set_use_arrows (GTK_COMBO (filesel->history_pulldown), FALSE);
+  gtk_combo_set_case_sensitive (GTK_COMBO (filesel->history_pulldown), TRUE);
+  gtk_signal_connect (GTK_OBJECT (GTK_COMBO (filesel->history_pulldown)->entry), "activate",
+                      GTK_SIGNAL_FUNC (file_sel_look_in_activate), filesel);
+  gtk_signal_connect_after (GTK_OBJECT (filesel), "set_focus",
+                            GTK_SIGNAL_FUNC (file_sel_look_in_left), NULL);
+  gtk_signal_connect_after (GTK_OBJECT (GTK_COMBO (filesel->history_pulldown)->popwin), "hide",
+                            GTK_SIGNAL_FUNC (file_sel_look_in_activate), filesel);
   gtk_box_pack_start (GTK_BOX (hbox), filesel->history_pulldown, TRUE, TRUE, 0);
   gtk_widget_show (filesel->history_pulldown);
 
@@ -2189,38 +2282,17 @@ gtk_file_selection_key_press (GtkWidget   *widget,
 }
 
 
-static void
-gtk_file_selection_history_callback (GtkWidget *widget, gpointer data)
-{
-  GtkFileSelection *fs = data;
-  HistoryCallbackArg *callback_arg;
-  GList *list;
-
-  g_return_if_fail (fs != NULL);
-  g_return_if_fail (GTK_IS_FILE_SELECTION (fs));
-
-  list = fs->history_list;
-
-  while (list) {
-    callback_arg = list->data;
-
-    if (callback_arg->menu_item == widget)
-      {
-        gtk_file_selection_populate (fs, callback_arg->directory, FALSE);
-        break;
-      }
-
-    list = list->next;
-  }
-}
-
+/* The Look in field and what is under its arrow: the directory the
+ * selector is in, and each of those above it. history_list has the
+ * same, for a program that read it; there is no menu any more, and
+ * history_menu is NULL.
+ */
 static void
 gtk_file_selection_update_history_menu (GtkFileSelection *fs,
                                         gchar *current_directory)
 {
   HistoryCallbackArg *callback_arg;
-  GtkWidget *menu_item;
-  GList *list;
+  GList *list, *strings = NULL;
   gchar *current_dir;
   gint dir_len;
   gint i;
@@ -2229,23 +2301,15 @@ gtk_file_selection_update_history_menu (GtkFileSelection *fs,
   g_return_if_fail (GTK_IS_FILE_SELECTION (fs));
   g_return_if_fail (current_directory != NULL);
 
-  list = fs->history_list;
-
-  if (fs->history_menu)
+  for (list = fs->history_list; list; list = list->next)
     {
-      while (list) {
-        callback_arg = list->data;
-        g_free (callback_arg->directory);
-        g_free (callback_arg);
-        list = list->next;
-      }
-      g_list_free (fs->history_list);
-      fs->history_list = NULL;
-
-      gtk_widget_destroy (fs->history_menu);
+      callback_arg = list->data;
+      g_free (callback_arg->directory);
+      g_free (callback_arg);
     }
-
-  fs->history_menu = gtk_menu_new();
+  g_list_free (fs->history_list);
+  fs->history_list = NULL;
+  fs->history_menu = NULL;
 
   current_dir = g_strdup (current_directory);
 
@@ -2260,32 +2324,19 @@ gtk_file_selection_update_history_menu (GtkFileSelection *fs,
           /* another small hack to catch the full path */
           if (i != dir_len)
                   current_dir[i + 1] = '\0';
-          menu_item = gtk_menu_item_new_with_label (current_dir);
 
           callback_arg = g_new (HistoryCallbackArg, 1);
-          callback_arg->menu_item = menu_item;
-
-          /* since the autocompletion gets confused if you don't
-           * supply a trailing '/' on a dir entry, set the full
-           * (current) path to "" which just refreshes the filesel */
-          if (dir_len == i) {
-            callback_arg->directory = g_strdup ("");
-          } else {
-            callback_arg->directory = g_strdup (current_dir);
-          }
+          callback_arg->menu_item = NULL;
+          callback_arg->directory = g_strdup (current_dir);
 
           fs->history_list = g_list_append (fs->history_list, callback_arg);
-
-          gtk_signal_connect (GTK_OBJECT (menu_item), "activate",
-                              (GtkSignalFunc) gtk_file_selection_history_callback,
-                              (gpointer) fs);
-          gtk_menu_append (GTK_MENU (fs->history_menu), menu_item);
-          gtk_widget_show (menu_item);
+          strings = g_list_append (strings, callback_arg->directory);
         }
     }
 
-  gtk_option_menu_set_menu (GTK_OPTION_MENU (fs->history_pulldown),
-                            fs->history_menu);
+  /* this puts the first of them, which is where it is, in the field */
+  gtk_combo_set_popdown_strings (GTK_COMBO (fs->history_pulldown), strings);
+  g_list_free (strings);
   g_free (current_dir);
 }
 
