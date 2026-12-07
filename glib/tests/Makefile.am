@@ -1,5 +1,6 @@
 
-AM_CPPFLAGS = -I$(top_srcdir)/glib -I$(top_builddir)/glib
+# -I$(top_srcdir) finds <glib/gprintf.h> as an installed tree does.
+AM_CPPFLAGS = -I$(top_srcdir) -I$(top_srcdir)/glib -I$(top_builddir)/glib
 
 TESTS = \
         array-test      \
@@ -9,6 +10,7 @@ TESTS = \
         keyfile-test    \
         list-test       \
         node-test       \
+        printf-test     \
         relation-test   \
         slist-test      \
         spawn-test      \
@@ -27,6 +29,7 @@ hash_test_LDADD = $(top_builddir)/glib/libglib-1.4.la
 keyfile_test_LDADD = $(top_builddir)/glib/libglib-1.4.la
 list_test_LDADD = $(top_builddir)/glib/libglib-1.4.la
 node_test_LDADD = $(top_builddir)/glib/libglib-1.4.la
+printf_test_LDADD = $(top_builddir)/glib/libglib-1.4.la
 relation_test_LDADD = $(top_builddir)/glib/libglib-1.4.la
 slist_test_LDADD = $(top_builddir)/glib/libglib-1.4.la
 spawn_test_LDADD = $(top_builddir)/glib/libglib-1.4.la

@@ -41,6 +41,7 @@ libglib_1_4_la_SOURCES = \
         gmutex.c        \
         gnode.c         \
         gprimes.c       \
+        gprintf.c       \
         grel.c          \
         gscanner.c      \
         gslist.c        \
@@ -55,6 +56,11 @@ libglib_1_4_la_SOURCES = \
 glibincludedir=$(includedir)/glib-1.4
 glibinclude_HEADERS =   \
         glib.h
+
+# Where GLib 2 has it, so that <glib/gprintf.h> is found.
+glibsubincludedir = $(includedir)/glib-1.4/glib
+glibsubinclude_HEADERS = \
+        gprintf.h
 
 configinclude_DATA = \
         glibconfig.h
