@@ -408,10 +408,12 @@ testdnd_LDADD = $(LDADDS)
 simple_LDADD = $(LDADDS)
 
 # Undo in GtkEntry and GtkText; skipped where there is no display.
-check_PROGRAMS = testundo
+check_PROGRAMS = testundo testkeys
 TESTS = $(check_PROGRAMS)
 testundo_DEPENDENCIES = $(DEPS)
 testundo_LDADD = $(LDADDS)
+testkeys_DEPENDENCIES = $(DEPS)
+testkeys_LDADD = $(LDADDS)
 
 .PHONY: test test-debug
 

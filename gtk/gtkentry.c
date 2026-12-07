@@ -157,7 +157,7 @@ static GdkAtom ctext_atom = GDK_NONE;
 
 static const GtkTextFunction control_keys[26] =
 {
-  (GtkTextFunction)gtk_move_beginning_of_line,    /* a */
+  NULL,                                           /* a: select all, above */
   (GtkTextFunction)gtk_move_backward_character,   /* b */
   (GtkTextFunction)gtk_editable_copy_clipboard,   /* c */
   (GtkTextFunction)gtk_delete_forward_character,  /* d */
@@ -981,6 +981,16 @@ gtk_entry_real_key_press (GtkWidget   *widget,
   if (_gtk_editable_popup_key (event))
     {
       _gtk_editable_popup_menu (editable, NULL);
+      return TRUE;
+    }
+
+  /* Ctrl+A selects all of the text, as in GTK+ 2, whether or not it
+   * can be edited. Home goes to the start of the line.
+   */
+  if ((event->keyval == GDK_a || event->keyval == GDK_A) &&
+      (event->state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_MOD1_MASK)) == GDK_CONTROL_MASK)
+    {
+      gtk_editable_select_region (editable, 0, -1);
       return TRUE;
     }
 
