@@ -227,6 +227,18 @@ extern "C" {
 #define G_GNUC_FUNCTION         ""
 #define G_GNUC_PRETTY_FUNCTION  ""
 
+/* The name of the function it is used in, as a string, for messages.
+ * This one is a variable and cannot be pasted onto a literal.
+ */
+#define G_STRFUNC               ((const char *) (__func__))
+
+/* A function taking a list of pointers that must end in NULL. */
+#if defined (__GNUC__) && __GNUC__ >= 4
+#  define G_GNUC_NULL_TERMINATED __attribute__((__sentinel__))
+#else
+#  define G_GNUC_NULL_TERMINATED
+#endif
+
 /* we try to provide a usefull equivalent for ATEXIT if it is
  * not defined, but use is actually abandoned. people should
  * use g_atexit() instead.
@@ -691,6 +703,7 @@ struct _GString
 {
   gchar *str;
   gint len;
+  gint allocated_len;   /* the bytes str has room for, as in GLib 2 */
 };
 
 struct _GArray
@@ -2095,6 +2108,8 @@ void         g_date_set_parse             (GDate       *date,
                                            const gchar *str);
 void         g_date_set_time              (GDate       *date,
                                            GTime        time);
+void         g_date_set_time_t            (GDate       *date,
+                                           time_t       timet);
 void         g_date_set_month             (GDate       *date,
                                            GDateMonth   month);
 void         g_date_set_day               (GDate       *date,
@@ -3171,6 +3186,72 @@ GString*  g_string_append_len          (GString        *string,
                                         gssize          len);
 #define   g_string_printf               g_string_sprintf
 #define   g_string_append_printf        g_string_sprintfa
+
+/* Unlink a link from a list and free it, in one call. */
+GList*    g_list_delete_link           (GList          *list,
+                                        GList          *link_);
+GSList*   g_slist_delete_link          (GSList         *list,
+                                        GSList         *link_);
+
+/* The first needle in at most haystack_len bytes of haystack, or all
+ * of it up to its end where haystack_len is negative.
+ */
+gchar*    g_strstr_len                 (const gchar    *haystack,
+                                        gssize          haystack_len,
+                                        const gchar    *needle);
+
+/* What kind of character an ASCII byte is, whatever the locale: a
+ * byte above 127 is none of them. The argument is read once.
+ */
+typedef enum
+{
+  G_ASCII_ALNUM  = 1 << 0,
+  G_ASCII_ALPHA  = 1 << 1,
+  G_ASCII_CNTRL  = 1 << 2,
+  G_ASCII_DIGIT  = 1 << 3,
+  G_ASCII_GRAPH  = 1 << 4,
+  G_ASCII_LOWER  = 1 << 5,
+  G_ASCII_PRINT  = 1 << 6,
+  G_ASCII_PUNCT  = 1 << 7,
+  G_ASCII_SPACE  = 1 << 8,
+  G_ASCII_UPPER  = 1 << 9,
+  G_ASCII_XDIGIT = 1 << 10
+} GAsciiType;
+
+extern const guint16 * const g_ascii_table;
+
+#define g_ascii_isalnum(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_ALNUM) != 0)
+#define g_ascii_isalpha(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_ALPHA) != 0)
+#define g_ascii_iscntrl(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_CNTRL) != 0)
+#define g_ascii_isdigit(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_DIGIT) != 0)
+#define g_ascii_isgraph(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_GRAPH) != 0)
+#define g_ascii_islower(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_LOWER) != 0)
+#define g_ascii_isprint(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_PRINT) != 0)
+#define g_ascii_ispunct(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_PUNCT) != 0)
+#define g_ascii_isspace(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_SPACE) != 0)
+#define g_ascii_isupper(c)  ((g_ascii_table[(guchar) (c)] & G_ASCII_UPPER) != 0)
+#define g_ascii_isxdigit(c) ((g_ascii_table[(guchar) (c)] & G_ASCII_XDIGIT) != 0)
+
+/* More of GLib 2's GString. g_string_new_len() and
+ * g_string_insert_len() take len bytes, which may hold zero bytes, or
+ * all of the text up to its end where len is negative; a pos of -1
+ * inserts at the end. g_string_set_size() makes the text len bytes
+ * long, the bytes it adds not set, and ends it there.
+ */
+GString*  g_string_new_len             (const gchar    *init,
+                                        gssize          len);
+GString*  g_string_insert_len          (GString        *string,
+                                        gssize          pos,
+                                        const gchar    *val,
+                                        gssize          len);
+GString*  g_string_set_size            (GString        *string,
+                                        gsize           len);
+void      g_string_vprintf             (GString        *string,
+                                        const gchar    *format,
+                                        va_list         args);
+void      g_string_append_vprintf      (GString        *string,
+                                        const gchar    *format,
+                                        va_list         args);
 
 /* The names in a directory, one at a time, in no order, without "."
  * and "..". g_dir_open() gives NULL and an error of G_FILE_ERROR for

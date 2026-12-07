@@ -799,7 +799,13 @@ void
 g_date_set_time (GDate *d,
                  GTime  time)
 {
-  time_t t = time;
+  g_date_set_time_t (d, time);
+}
+
+void
+g_date_set_time_t (GDate  *d,
+                   time_t  t)
+{
   struct tm tm;
 
   g_return_if_fail (d != NULL);

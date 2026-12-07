@@ -326,6 +326,16 @@ g_list_remove_link (GList *list,
 }
 
 GList*
+g_list_delete_link (GList *list,
+                    GList *link_)
+{
+  list = g_list_remove_link (list, link_);
+  g_list_free_1 (link_);
+
+  return list;
+}
+
+GList*
 g_list_copy (GList *list)
 {
   GList *new_list = NULL;

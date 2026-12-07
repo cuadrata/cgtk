@@ -47,6 +47,7 @@ struct _GRealStringChunk
   gint        default_size;
 };
 
+/* The same as GString, whose allocated_len is alloc here. */
 struct _GRealString
 {
   gchar *str;
@@ -239,6 +240,23 @@ g_string_new (const gchar *init)
   return string;
 }
 
+GString*
+g_string_new_len (const gchar *init,
+                  gssize       len)
+{
+  GString *string;
+
+  g_return_val_if_fail (init != NULL || len <= 0, NULL);
+
+  if (len < 0)
+    return g_string_new (init);
+
+  string = g_string_sized_new (len);
+  g_string_append_len (string, init, len);
+
+  return string;
+}
+
 gchar*
 g_string_free (GString *string,
                gint free_segment)
@@ -420,6 +438,65 @@ g_string_insert (GString     *fstring,
   return fstring;
 }
 
+GString*
+g_string_insert_len (GString     *fstring,
+                     gssize       pos,
+                     const gchar *val,
+                     gssize       len)
+{
+  GRealString *string = (GRealString*)fstring;
+
+  g_return_val_if_fail (string != NULL, NULL);
+  g_return_val_if_fail (val != NULL || len == 0, fstring);
+
+  if (len < 0)
+    len = strlen (val);
+  if (pos < 0)
+    pos = string->len;
+  g_return_val_if_fail (pos <= string->len, fstring);
+
+  if (val >= string->str && val <= string->str + string->len)
+    {
+      /* Inserting part of the string into itself: the buffer may move
+       * as it grows, and the part may move when the tail is shifted.
+       */
+      gchar *copy = g_memdup (val, len ? len : 1);
+
+      g_string_insert_len (fstring, pos, copy, len);
+      g_free (copy);
+      return fstring;
+    }
+
+  g_string_maybe_expand (string, len);
+
+  g_memmove (string->str + pos + len, string->str + pos, string->len - pos);
+  if (len)
+    memcpy (string->str + pos, val, len);
+
+  string->len += len;
+  string->str[string->len] = 0;
+
+  return fstring;
+}
+
+GString*
+g_string_set_size (GString *fstring,
+                   gsize    len)
+{
+  GRealString *string = (GRealString*)fstring;
+
+  g_return_val_if_fail (string != NULL, NULL);
+  g_return_val_if_fail (len < G_MAXINT, fstring);
+
+  if ((gint) len > string->len)
+    g_string_maybe_expand (string, len - string->len);
+
+  string->len = len;
+  string->str[len] = 0;
+
+  return fstring;
+}
+
 GString *
 g_string_insert_c (GString *fstring,
                    gint     pos,
@@ -528,6 +605,29 @@ g_string_sprintf (GString *string,
   va_start (args, fmt);
   g_string_sprintfa_int (string, fmt, args);
   va_end (args);
+}
+
+void
+g_string_vprintf (GString     *string,
+                  const gchar *fmt,
+                  va_list      args)
+{
+  g_return_if_fail (string != NULL);
+  g_return_if_fail (fmt != NULL);
+
+  g_string_truncate (string, 0);
+  g_string_sprintfa_int (string, fmt, args);
+}
+
+void
+g_string_append_vprintf (GString     *string,
+                         const gchar *fmt,
+                         va_list      args)
+{
+  g_return_if_fail (string != NULL);
+  g_return_if_fail (fmt != NULL);
+
+  g_string_sprintfa_int (string, fmt, args);
 }
 
 void

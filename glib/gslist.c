@@ -332,6 +332,16 @@ g_slist_remove_link (GSList *list,
 }
 
 GSList*
+g_slist_delete_link (GSList *list,
+                     GSList *link_)
+{
+  list = g_slist_remove_link (list, link_);
+  g_slist_free_1 (link_);
+
+  return list;
+}
+
+GSList*
 g_slist_copy (GSList *list)
 {
   GSList *new_list = NULL;

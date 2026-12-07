@@ -184,6 +184,48 @@ main (int   argc,
     g_assert (G_MININT32 == -2147483647 - 1 && G_MAXINT32 == 2147483647);
     g_assert (G_MAXSIZE == (gsize) -1 && G_MAXUINT == (guint) -1 && G_MAXULONG == (gulong) -1);
     g_assert (G_LIKELY (1) && !G_UNLIKELY (0));
+    /* Within a length, and stopping at the end of the text */
+    g_assert (strcmp (g_strstr_len ("hello world", -1, "o w"), "o world") == 0);
+    {
+      const gchar *hay = "abcabc\0abd";
+
+      g_assert (g_strstr_len (hay, 6, "cab") == hay + 2);
+      g_assert (g_strstr_len (hay, 5, "abc") == hay);
+      g_assert (g_strstr_len (hay + 1, 5, "abc") == hay + 3);
+      g_assert (g_strstr_len (hay + 1, 4, "abc") == NULL);
+      g_assert (g_strstr_len (hay, 10, "abd") == NULL);
+      g_assert (g_strstr_len (hay, 0, "") == hay);
+      g_assert (g_strstr_len (hay, 2, "abc") == NULL);
+    }
+
+    /* ASCII classes, whatever the locale, and nothing above 127 */
+    g_assert (g_ascii_isalpha ('a') && g_ascii_isalpha ('Z') && !g_ascii_isalpha ('1'));
+    g_assert (g_ascii_isdigit ('7') && !g_ascii_isdigit ('x'));
+    g_assert (g_ascii_isxdigit ('f') && g_ascii_isxdigit ('F') && !g_ascii_isxdigit ('g'));
+    g_assert (g_ascii_isalnum ('q') && g_ascii_isalnum ('0') && !g_ascii_isalnum ('_'));
+    g_assert (g_ascii_isspace (' ') && g_ascii_isspace ('\t') && g_ascii_isspace ('\v')
+              && !g_ascii_isspace ('x'));
+    g_assert (g_ascii_isupper ('Q') && !g_ascii_isupper ('q'));
+    g_assert (g_ascii_islower ('q') && !g_ascii_islower ('Q'));
+    g_assert (g_ascii_ispunct ('!') && g_ascii_ispunct ('~') && !g_ascii_ispunct (' '));
+    g_assert (g_ascii_iscntrl ('\n') && g_ascii_iscntrl (127) && !g_ascii_iscntrl (' '));
+    g_assert (g_ascii_isprint (' ') && !g_ascii_isprint ('\n'));
+    g_assert (g_ascii_isgraph ('#') && !g_ascii_isgraph (' '));
+    {
+      gint c, n = 0;
+
+      for (c = 128; c < 256; c++)
+        n += g_ascii_table[c] != 0 || g_ascii_isalpha ((gchar) c);
+      g_assert (n == 0);
+      c = 'a';
+      n = 0;
+      while (g_ascii_isalpha (c++))
+        n++;
+      g_assert (n == 26);
+    }
+
+    /* The function's name, for messages */
+    g_assert (strcmp (G_STRFUNC, "main") == 0);
   }
 
   return 0;

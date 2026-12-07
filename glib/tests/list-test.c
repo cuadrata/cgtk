@@ -171,5 +171,23 @@ main (int   argc,
     g_assert (freed == 10);
   }
 
+  /* A link unlinked and freed in one call: the first, a middle one, the
+   * last and the only one.
+   */
+  {
+    GList *l = NULL;
+
+    for (i = 0; i < 4; i++)
+      l = g_list_append (l, GINT_TO_POINTER (i));
+    l = g_list_delete_link (l, l);
+    g_assert (g_list_length (l) == 3 && GPOINTER_TO_INT (l->data) == 1);
+    l = g_list_delete_link (l, l->next);
+    g_assert (g_list_length (l) == 2 && GPOINTER_TO_INT (l->next->data) == 3);
+    l = g_list_delete_link (l, g_list_last (l));
+    g_assert (g_list_length (l) == 1 && l->next == NULL);
+    l = g_list_delete_link (l, l);
+    g_assert (l == NULL);
+  }
+
   return 0;
 }

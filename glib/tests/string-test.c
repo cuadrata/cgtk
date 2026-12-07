@@ -54,6 +54,20 @@ typedef struct {
         gchar name[40];
 } GlibTestInfo;
 
+
+static void
+vprintf_into (GString *s, gboolean append, const gchar *fmt, ...)
+{
+  va_list args;
+
+  va_start (args, fmt);
+  if (append)
+    g_string_append_vprintf (s, fmt, args);
+  else
+    g_string_vprintf (s, fmt, args);
+  va_end (args);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -120,6 +134,48 @@ main (int   argc,
   g_string_append_len (string2, "end", -1);
   g_string_append_len (string2, NULL, 0);
   g_assert (string2->len == 12 && memcmp (string2->str, "123456a\0bend", 13) == 0);
+
+  /* More of GLib 2's GString: a length-counted start, an insert in
+   * the middle, at the end and of its own text, and a size set by hand.
+   */
+  {
+    GString *s = g_string_new_len ("ab\0cd", 5);
+    g_assert (s->len == 5 && memcmp (s->str, "ab\0cd", 6) == 0);
+    g_assert (s->allocated_len > s->len);
+    g_string_insert_len (s, 2, "XY", -1);
+    g_assert (s->len == 7 && memcmp (s->str, "abXY\0cd", 8) == 0);
+    g_string_insert_len (s, -1, "!?", 1);
+    g_assert (s->len == 8 && memcmp (s->str, "abXY\0cd!", 9) == 0);
+    g_string_insert_len (s, 0, s->str + 2, 2);
+    g_assert (s->len == 10 && memcmp (s->str, "XYabXY\0cd!", 11) == 0);
+    g_string_set_size (s, 3);
+    g_assert (s->len == 3 && strcmp (s->str, "XYa") == 0);
+    g_string_set_size (s, 300);
+    g_assert (s->len == 300 && s->str[300] == 0 && s->allocated_len > 300);
+    memset (s->str, 'z', 300);
+    g_assert (strlen (s->str) == 300);
+    g_string_free (s, TRUE);
+
+    s = g_string_new_len (NULL, 0);
+    g_assert (s->len == 0 && s->str[0] == 0);
+    g_string_free (s, TRUE);
+    s = g_string_new_len ("whole", -1);
+    g_assert (strcmp (s->str, "whole") == 0);
+
+    /* The buffer grown by hand, the way a GLib 2 program may do it */
+    s->str = g_realloc (s->str, 64);
+    s->allocated_len = 64;
+    g_string_append (s, " string, appended to");
+    g_assert (strcmp (s->str, "whole string, appended to") == 0);
+    g_string_free (s, TRUE);
+
+    s = g_string_new ("x");
+    vprintf_into (s, FALSE, "%d-%s", 7, "up");
+    g_assert (strcmp (s->str, "7-up") == 0);
+    vprintf_into (s, TRUE, "/%c", 'z');
+    g_assert (strcmp (s->str, "7-up/z") == 0);
+    g_string_free (s, TRUE);
+  }
 
   /* The text outlives the string where it was asked to: it is what
    * g_string_free() returns, and nothing is returned otherwise.
