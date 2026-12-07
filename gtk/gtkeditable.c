@@ -1575,11 +1575,20 @@ _gtk_editable_popup_menu (GtkEditable    *editable,
                           GdkEventButton *event)
 {
   GtkEditablePopup *popup;
+  GtkWidget *grab;
   gboolean selected;
   gchar *first;
 
   g_return_if_fail (editable != NULL);
   g_return_if_fail (GTK_IS_EDITABLE (editable));
+
+  /* The program's own handler for this press may have put up a menu
+   * of its own already. Its TRUE does not keep this handler from
+   * running, as in GTK+ 2 it would: two menus came up, one over the
+   * other, and Escape closed only the one on top. */
+  grab = gtk_grab_get_current ();
+  if (event && grab && GTK_IS_MENU_SHELL (grab))
+    return;
 
   popup = popup_get (editable);
   selected = editable->selection_start_pos != editable->selection_end_pos;
